@@ -1,0 +1,663 @@
+diff --git a/tools/webOS/packaging/appinfo.json.in b/tools/webOS/packaging/appinfo.json.in
+index d8075e3..89b9805 100644
+--- a/tools/webOS/packaging/appinfo.json.in
++++ b/tools/webOS/packaging/appinfo.json.in
+@@ -4,7 +4,7 @@
+   "vendor": "@COMPANY_NAME@",
+   "type": "native",
+   "main": "@APP_BINARY@",
+-  "title": "@APP_NAME@",
++  "title": "Kodi FEL Test",
+   "icon": "icon.png",
+   "largeIcon": "largeIcon.png",
+   "iconColor": "#FFFFFF",
+diff --git a/version.txt b/version.txt
+index aede558..d9c2168 100644
+--- a/version.txt
++++ b/version.txt
+@@ -12,7 +12,7 @@ VERSION_TAG ALPHA1
+ VERSION_CODE 22.90.701
+ ADDON_API 22.90.701
+ ADDON_REPOS repository.xbmc.org|https://mirrors.kodi.tv
+-APP_PACKAGE org.xbmc.kodi
++APP_PACKAGE org.zakugif.kodi.felprobe
+ PACKAGE_IDENTITY XBMCFoundation.Kodi
+ PACKAGE_PUBLISHER C62BD90A-CDD8-477F-96C3-B25992247B97
+ PACKAGE_DESCRIPTION Kodi is an open source (GPL) software media center for playing videos, music, pictures, games, and more.
+diff --git a/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp b/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp
+index 46fcbc2..fc1e9e9 100644
+--- a/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp
++++ b/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp
+@@ -213,6 +213,7 @@ CAudioBypassWebOS::CAudioBypassWebOS(CProcessInfo& processInfo,
+   : CAudioBypassWebOS(AEAudioFormat{})
+ {
+   m_format.m_streamInfo.m_type = type;
++  m_parserInfo = &processInfo;
+   m_atmos = profile == AV_PROFILE_EAC3_DDP_ATMOS || profile == AV_PROFILE_TRUEHD_ATMOS;
+   m_parser = std::make_unique<CDVDAudioCodecPassthrough>(processInfo, type);
+   CDVDStreamInfo hints;
+@@ -255,7 +256,12 @@ std::optional<CAEStreamInfo::DataType> CAudioBypassWebOS::GetPassthroughType(
+   if (hint.codec == AV_CODEC_ID_DTS)
+   {
+     if (WebOSTVPlatformConfig::SupportsEARCFormat("DTSHD_MA"))
++    {
++      if (hint.profile == AV_PROFILE_DTS_HD_MA || hint.profile == AV_PROFILE_DTS_HD_MA_X ||
++          hint.profile == AV_PROFILE_DTS_HD_MA_X_IMAX)
++        return CAEStreamInfo::STREAM_TYPE_DTSHD_MA;
+       return CAEStreamInfo::STREAM_TYPE_DTSHD;
++    }
+     if (WebOSTVPlatformConfig::SupportsEARCFormat("DTS"))
+       return CAEStreamInfo::STREAM_TYPE_DTSHD_CORE;
+   }
+@@ -318,6 +324,11 @@ void CAudioBypassWebOS::SetPlaying(bool playing)
+ {
+   std::unique_lock lock(m_mutex);
+   m_playing = playing;
++  if (!playing)
++  {
++    m_fullSince.reset();
++    m_waitingForMAT.reset();
++  }
+   if (!playing && m_pipeline)
+     gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
+ }
+@@ -326,6 +337,7 @@ void CAudioBypassWebOS::Update(bool started)
+ {
+   std::unique_lock lock(m_mutex);
+   Sync();
++  CheckTrueHDStartup();
+   if (m_pipeline && started && !m_started)
+     Report("", "");
+   m_started = started;
+@@ -355,10 +367,30 @@ void CAudioBypassWebOS::Bitstream()
+ void CAudioBypassWebOS::Flush()
+ {
+   std::unique_lock lock(m_mutex);
+-  if (m_parser)
++  m_waitingForMAT.reset();
++  m_inputs = m_framesReady = 0;
++  if (m_refreshPending && !m_pipeline && m_parser && m_parserInfo &&
++      m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
++  {
++    auto fresh = std::make_unique<CDVDAudioCodecPassthrough>(*m_parserInfo, m_format.m_streamInfo.m_type);
++    CDVDStreamInfo hints;
++    CDVDCodecOptions options;
++    if (fresh->Open(hints, options))
++    {
++      m_parser = std::move(fresh);
++      CLog::Log(LOGINFO, "[EARC-DIAG] v9 fresh TrueHD parser on resync");
++    }
++    else
++      m_parser->Reset();
++  }
++  else if (m_parser)
+     m_parser->Reset();
++  m_refreshPending = false;
++  m_reports = 0;
+   m_packer.Reset();
+   m_nextPts = 0.0;
++  m_fullSince.reset();
++  m_nextCheck.reset();
+ 
+   if (m_pipeline)
+   {
+@@ -407,6 +439,13 @@ bool CAudioBypassWebOS::AddPacket(const DemuxPacket& packet)
+     return true;
+   }
+ 
++  if (!m_pipeline && m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
++  {
++    ++m_inputs;
++    if (m_inputs == 1 || m_inputs == 24 || m_inputs == 120 || m_inputs == 1200)
++      CLog::Log(LOGINFO, "[EARC-DIAG] v9 input={} bytes={} pts={} frames={}",
++                m_inputs, packet.iSize, packet.pts, m_framesReady);
++  }
+   DVDAudioFrame frame;
+   for (m_parser->GetData(frame); frame.nb_frames > 0; m_parser->GetData(frame))
+   {
+@@ -416,6 +455,10 @@ bool CAudioBypassWebOS::AddPacket(const DemuxPacket& packet)
+     CAEStreamInfo& info = frame.format.m_streamInfo;
+     m_packer.Pack(info, frame.data[0], static_cast<int>(frame.nb_frames));
+     const unsigned int size = m_packer.GetSize();
++    if (!m_pipeline && m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD &&
++        ++m_framesReady == 1)
++      CLog::Log(LOGINFO, "[EARC-DIAG] v9 first parser frame inputs={} packed={} pts={}",
++                m_inputs, size, pts);
+     const unsigned int rate = CAEBitstreamPacker::GetOutputRate(info);
+     const unsigned int channels = CAEBitstreamPacker::GetOutputChannelMap(info).Count();
+     if (size > 0 && ((rate == m_rate && channels == m_channels) || CreatePipeline(rate, channels)))
+@@ -453,7 +496,13 @@ void CAudioBypassWebOS::Push(const GstSegment& segment,
+   GST_BUFFER_PTS(buffer) = time;
+ 
+   GstFlowReturn ret;
++
+   g_signal_emit_by_name(m_source, "push-buffer", buffer, &ret);
++  if (ret != GST_FLOW_OK && !m_flowWarned)
++  {
++    m_flowWarned = true;
++    CLog::Log(LOGWARNING, "[EARC-DIAG] v9 push-buffer flow={}", static_cast<int>(ret));
++  }
+   gst_buffer_unref(buffer);
+ }
+ 
+@@ -511,6 +560,11 @@ bool CAudioBypassWebOS::CreatePipeline(unsigned int rate, unsigned int channels)
+   m_rate = rate;
+   m_channels = channels;
+   m_buffers = 0;
++  m_fullSince.reset();
++  m_nextCheck.reset();
++  m_lastCount = m_reports = 0;
++  m_flowWarned = false;
++  CLog::Log(LOGINFO, "[EARC-DIAG] v9 create rate={} channels={} retry={}", rate, channels, m_retried);
+   gst_element_set_state(m_pipeline, GST_STATE_PAUSED);
+   return true;
+ }
+@@ -554,6 +608,80 @@ void CAudioBypassWebOS::MixOutput()
+                {(*earc)[0], EARC_CODEC_PCM, 0, 0, EARC_MIX_ALL});
+ }
+ 
++// Called under m_mutex. Never switch track, force a mixer mode or reset the video clock.
++// Keep the parser and MAT packer intact. Only rebuild a stalled output once per stream.
++void CAudioBypassWebOS::CheckTrueHDStartup()
++{
++  if (m_progressed || !m_parser || m_format.m_streamInfo.m_type != CAEStreamInfo::STREAM_TYPE_TRUEHD)
++    return;
++  const auto now = std::chrono::steady_clock::now();
++  if (m_nextCheck && now < *m_nextCheck)
++    return;
++  m_nextCheck = now + 100ms;
++  const auto count = m_buffers.load();
++  if (count >= 3)
++  {
++    m_progressed = true;
++    CLog::Log(LOGINFO, "[EARC-DIAG] v9 sink advancing buffers={} retry={} mixed={}",
++              count, m_retried, IsMixed());
++    return;
++  }
++  guint64 level = 0;
++  if (m_source)
++    g_object_get(m_source, "current-level-bytes", &level, nullptr);
++  const auto limit = static_cast<guint64>(m_rate) * m_channels;
++  const int video = m_starfish ? static_cast<int>(GST_STATE(m_starfish)) : -1;
++  const int audio = m_pipeline ? static_cast<int>(GST_STATE(m_pipeline)) : -1;
++  const bool eligible = m_pipeline && m_source && m_starfish && m_playing &&
++                        video == GST_STATE_PLAYING && limit > 0 && level >= limit &&
++                        count <= 1 && gst_element_get_base_time(m_starfish) != m_staleBaseTime;
++  if (!eligible || count != m_lastCount)
++    m_fullSince.reset();
++  m_lastCount = count;
++  if (eligible && !m_fullSince)
++    m_fullSince = now;
++  const bool retry = !m_retried && m_fullSince && now - *m_fullSince >= 1250ms;
++  if (retry || m_reports == 0 || m_reports == 3 || m_reports == 10 ||
++      m_reports == 20 || m_reports == 40 || m_reports == 80)
++  {
++    const auto out = OutputType(m_controlFd, SNDRV_CTL_IOCTL_ELEM_READ);
++    CLog::Log(LOGINFO, "[EARC-DIAG] v9 startup video={} audio={} playing={} buffers={} queued={}/{} codec={} mix={} retry={}",
++              video, audio, m_playing, count, level, limit, out ? (*out)[1] : -1L,
++              out ? (*out)[4] : -1L, m_retried);
++  }
++  ++m_reports;
++  if (!retry || m_buffers.load() != count)
++    return;
++  m_retried = true;
++  const unsigned int rate = m_rate;
++  const unsigned int channels = m_channels;
++  CLog::Log(LOGWARNING, "[EARC-DIAG] v9 TrueHD startup stalled, rebuilding audio output once");
++  if (!CreatePipeline(rate, channels))
++    CLog::Log(LOGERROR, "[EARC-DIAG] v9 unable to recreate TrueHD output");
++}
++
++bool CAudioBypassWebOS::RequestStartupResync(std::chrono::nanoseconds position)
++{
++  std::unique_lock lock(m_mutex);
++  if (m_resyncUsed || m_pipeline || !m_parser || !m_playing || !m_starfish ||
++      m_format.m_streamInfo.m_type != CAEStreamInfo::STREAM_TYPE_TRUEHD ||
++      m_inputs == 0 || position < 250ms || position > 10s ||
++      GST_STATE(m_starfish) != GST_STATE_PLAYING)
++  {
++    m_waitingForMAT.reset();
++    return false;
++  }
++  const auto now = std::chrono::steady_clock::now();
++  if (!m_waitingForMAT)
++    m_waitingForMAT = now;
++  if (now - *m_waitingForMAT < 1500ms)
++    return false;
++  m_resyncUsed = m_refreshPending = true;
++  CLog::Log(LOGWARNING, "[EARC-DIAG] v9 TrueHD resync requested pos_ns={} inputs={} frames={}",
++            position.count(), m_inputs, m_framesReady);
++  return true;
++}
++
+ void CAudioBypassWebOS::Sync()
+ {
+   if (!m_pipeline || !m_starfish || !m_playing || GST_STATE(m_starfish) != GST_STATE_PLAYING)
+@@ -590,6 +718,8 @@ void CAudioBypassWebOS::OnBuffer(GstPadProbeInfo* info)
+     for (const unsigned int uid : ListConverters())
+       if (!m_preexisting.contains(uid))
+         converter = uid;
++    CLog::Log(LOGINFO, "[EARC-DIAG] v9 first sink buffer converter={} rate={} channels={}",
++              converter, m_rate, m_channels);
+     if (converter)
+       ConfigureConverter(m_ipcFd, converter, m_rate, m_channels, m_parser ? 16 : 32);
+     const CAEStreamInfo::DataType type = m_format.m_streamInfo.m_type;
+diff --git a/xbmc/cores/VideoPlayer/AudioBypassWebOS.h b/xbmc/cores/VideoPlayer/AudioBypassWebOS.h
+index d2b1996..a22d8bb 100644
+--- a/xbmc/cores/VideoPlayer/AudioBypassWebOS.h
++++ b/xbmc/cores/VideoPlayer/AudioBypassWebOS.h
+@@ -14,6 +14,8 @@
+ 
+ #include "platform/posix/utils/FileHandle.h"
+ 
++#include <atomic>
++#include <chrono>
+ #include <cstdint>
+ #include <memory>
+ #include <mutex>
+@@ -53,6 +55,7 @@ public:
+   void Decode();
+   void Bitstream();
+   void Flush();
++  bool RequestStartupResync(std::chrono::nanoseconds position);
+   bool AddPacket(const DemuxPacket& packet);
+ 
+ private:
+@@ -66,6 +69,7 @@ private:
+ 
+   void Push(const GstSegment& segment, double pts, const std::uint8_t* data, unsigned int size);
+ 
++  CProcessInfo* m_parserInfo{nullptr};
+   std::unique_ptr<CDVDAudioCodecPassthrough> m_parser;
+   std::unique_ptr<CDVDAudioCodecPassthrough> m_idleParser;
+   CAEBitstreamPacker m_packer;
+@@ -90,5 +94,18 @@ private:
+   bool m_playing{true};
+   bool m_started{false};
+   std::set<unsigned int> m_preexisting;
+-  unsigned int m_buffers{0};
++  std::atomic<unsigned int> m_buffers{0};
++  void CheckTrueHDStartup();
++  std::optional<std::chrono::steady_clock::time_point> m_fullSince;
++  std::optional<std::chrono::steady_clock::time_point> m_nextCheck;
++  unsigned int m_lastCount{0};
++  unsigned int m_reports{0};
++  bool m_retried{false};
++  bool m_progressed{false};
++  bool m_flowWarned{false};
++  unsigned int m_inputs{0};
++  unsigned int m_framesReady{0};
++  bool m_resyncUsed{false};
++  bool m_refreshPending{false};
++  std::optional<std::chrono::steady_clock::time_point> m_waitingForMAT;
+ };
+diff --git a/xbmc/cores/VideoPlayer/CMakeLists.txt b/xbmc/cores/VideoPlayer/CMakeLists.txt
+index ed823fd..ecb9980 100644
+--- a/xbmc/cores/VideoPlayer/CMakeLists.txt
++++ b/xbmc/cores/VideoPlayer/CMakeLists.txt
+@@ -71,7 +71,7 @@ set(HEADERS AudioSinkAE.h
+             Interface/TimingConstants.h)
+ 
+ if("webos" IN_LIST CORE_PLATFORM_NAME_LC)
+-    list(APPEND SOURCES AudioBypassWebOS.cpp
++    list(APPEND SOURCES felshvc.c AudioBypassWebOS.cpp
+                         MediaPipelineWebOS.cpp
+                         VideoPlayerAudioWebOS.cpp
+                         VideoPlayerVideoWebOS.cpp
+diff --git a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp
+index c9f8886..8fcf266 100644
+--- a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp
++++ b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp
+@@ -9,6 +9,7 @@
+ #include "MediaPipelineWebOS.h"
+ 
+ #include "AudioBypassWebOS.h"
++#include "FelProbe.inc"
+ #include "Buffers/VideoBufferStarfish.h"
+ #include "CompileInfo.h"
+ #include "DVDCodecs/Audio/DVDAudioCodecFFmpeg.h"
+@@ -17,6 +18,7 @@
+ #include "DVDCodecs/DVDFactoryCodec.h"
+ #include "DVDDemuxers/DVDDemuxUtils.h"
+ #include "DVDOverlayContainer.h"
++#include "DVDMessage.h"
+ #include "Interface/TimingConstants.h"
+ #include "Process/ProcessInfo.h"
+ #include "ServiceBroker.h"
+@@ -134,7 +136,10 @@ unsigned int SelectTranscodingSampleRate(const unsigned int sampleRate)
+ 
+ bool UsesAudioBypass(const CDVDStreamInfo& hint)
+ {
+-  return CAudioBypassWebOS::GetPassthroughType(hint) || CAudioBypassWebOS::GetPCMFormat(hint);
++  return (CAudioBypassWebOS::GetPassthroughType(hint) &&
++          CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
++              CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH)) ||
++         CAudioBypassWebOS::GetPCMFormat(hint);
+ }
+ 
+ unsigned int ParseAACSampleRate(const uint8_t* data, const size_t size)
+@@ -376,6 +381,11 @@ void CMediaPipelineWebOS::OpenAudioBypass(CDVDStreamInfo& audioHint)
+     else
+       m_audioCodec = nullptr;
+   }
++  m_bypassActive.store(m_audioBypass != nullptr);
++  CLog::Log(LOGINFO, "[EARC-DIAG] v9 codec={} profile={} bypass={} bitstream={} decoder={}",
++            static_cast<int>(audioHint.codec), audioHint.profile, m_audioBypass != nullptr,
++            m_audioBypass && m_audioBypass->IsBitstream(),
++            m_audioBypass ? m_audioBypass->GetName() : std::string("Starfish"));
+ }
+ 
+ void CMediaPipelineWebOS::UpdateAudioBypass()
+@@ -415,11 +425,24 @@ void CMediaPipelineWebOS::UpdateAudioBypass()
+     started = !m_timing.settling;
+   }
+   m_audioBypass->Update(started);
++  if (started && !m_feedingPaused && !m_audioClosed && !m_paused &&
++      m_audioHint.codec == AV_CODEC_ID_TRUEHD &&
++      m_audioBypass->RequestStartupResync(m_pts.load()) &&
++      m_messageQueueParent.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
++      m_messageQueueParent.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
++  {
++    CDVDMsgPlayerSeek::CMode mode;
++    mode.relative = true;
++    mode.backward = true;
++    mode.accurate = true;
++    mode.trickplay = true;
++    mode.sync = true;
++    m_messageQueueParent.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
++  }
+ }
+ 
+ bool CMediaPipelineWebOS::OpenAudioStream(CDVDStreamInfo& audioHint)
+ {
+-  m_audioHint = audioHint;
+   m_hasAudio = true;
+ 
+   if (m_loaded)
+@@ -428,6 +451,7 @@ bool CMediaPipelineWebOS::OpenAudioStream(CDVDStreamInfo& audioHint)
+     if (bypassed && m_pipeline)
+     {
+       const CWorkerGate::Lock audioLock(m_audioGate);
++      m_audioHint = audioHint;
+       {
+         const std::lock_guard lock(m_timingMutex);
+         m_timing.audio = {};
+@@ -451,6 +475,7 @@ bool CMediaPipelineWebOS::OpenAudioStream(CDVDStreamInfo& audioHint)
+     if (m_webOSVersion >= 6 && !bypassed && !UsesAudioBypass(audioHint))
+     {
+       const CWorkerGate::Lock audioLock(m_audioGate);
++      m_audioHint = audioHint;
+       {
+         const std::lock_guard lock(m_timingMutex);
+         m_timing.audio = {};
+@@ -492,6 +517,7 @@ bool CMediaPipelineWebOS::OpenAudioStream(CDVDStreamInfo& audioHint)
+     m_audioClosed = false;
+   }
+ 
++  m_audioHint = audioHint;
+   if (m_audioHint.codec && m_videoHint.codec)
+     return Load(m_videoHint, m_audioHint);
+   return true;
+@@ -512,7 +538,7 @@ bool CMediaPipelineWebOS::OpenVideoStream(CDVDStreamInfo hint)
+       m_timing.fedVideoPts = NO_PTS;
+     }
+     m_videoClosed = false;
+-    if (m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)
++    if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)
+     {
+       CWorkerGate::Lock videoLock(m_videoGate);
+       SetupBitstreamConverter(hint);
+@@ -656,6 +682,7 @@ void CMediaPipelineWebOS::ResetBuffers()
+     m_audioBypass->Flush();
+   FlushAudioMessages();
+   FlushVideoMessages();
++  if (m_felLive) m_felLive->Reset();
+   if (m_bitstream)
+     m_bitstream->ResetStartDecode();
+   ResetTiming();
+@@ -867,7 +894,22 @@ bool CMediaPipelineWebOS::Load(CDVDStreamInfo videoHint, CDVDStreamInfo audioHin
+     return false;
+   }
+ 
++  m_felLive.reset();
++  const bool felSample = m_webOSVersion == 11 && videoHint.codec == AV_CODEC_ID_HEVC &&
++      videoHint.dovi.dv_profile == 7 && videoHint.dovi.el_present_flag && !videoHint.cryptoSession &&
++      videoHint.width == 3840 && videoHint.height == 2160 && videoHint.extradata &&
++      videoHint.extradata.GetSize() >= 23 && videoHint.extradata.GetSize() <= 1048576 &&
++      videoHint.extradata.GetData() && videoHint.extradata.GetData()[0] == 1 &&
++      (videoHint.extradata.GetData()[21] & 3) == 3;
+   SetupBitstreamConverter(videoHint);
++  if (felSample && videoHint.dovi.dv_profile == 8 && m_bitstream &&
++      videoHint.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
++  {
++    m_felLive = std::make_unique<FelLive>(videoHint);
++    if (!m_felLive->ctx) m_felLive.reset();
++  }
++  CLog::Log(LOGINFO, "[FEL-DIAG] v10 match={} enabled={} profile={}", felSample,
++            bool(m_felLive), int(videoHint.dovi.dv_profile));
+   CVariant& contents = p["option"]["externalStreamingInfo"]["contents"];
+   if (videoHint.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+   {
+@@ -1089,6 +1131,7 @@ void CMediaPipelineWebOS::Unload(const bool sync)
+   if (m_audioThread.joinable())
+     m_audioThread.join();
+   m_audioBypass = nullptr;
++  m_bypassActive.store(false);
+ 
+   if (!m_mediaAPIs->Unload())
+     CLog::LogF(LOGERROR, "Unload failed");
+@@ -1571,6 +1614,89 @@ void CMediaPipelineWebOS::SetDecodePosition(const std::chrono::nanoseconds pts)
+   pipeline->sendSegmentEvent();
+ }
+ 
++bool CMediaPipelineWebOS::SendFelUnits()
++{
++  auto& f = *m_felLive;
++  while (!f.failed && f.Pull())
++  {
++    auto& u = f.pending;
++    if (!u.data || !u.size) { f.Fail("empty output"); return true; }
++    auto* data = u.data;
++    const size_t size = u.size;
++    const auto pts = std::chrono::nanoseconds(u.pts < 0 ? 0 : u.pts);
++  PreparePlaybackPosition(pts);
++
++  if (m_pendingStart)
++  {
++    {
++      const std::lock_guard lock(m_timingMutex);
++      if (m_timing.feedPosition == NO_PTS)
++        m_timing.feedPosition = pts;
++      m_pts = m_timing.feedPosition;
++    }
++
++    SendStartedMessages();
++    m_pendingStart = false;
++  }
++
++
++    if (!CanFeedVideo())
++    {
++      if (++f.waited > 1200) { f.Fail("clock timeout"); return true; }
++      return false;
++    }
++  const auto feedPts = pts - std::chrono::milliseconds(m_renderManager.GetDelay());
++  CVariant payload;
++  payload["bufferAddr"] = fmt::format("{:#x}", reinterpret_cast<std::uintptr_t>(data));
++  payload["bufferSize"] = size;
++  payload["pts"] = feedPts.count();
++  payload["esData"] = 1;
++
++  std::string json;
++  CJSONVariantWriter::Write(payload, json, true);
++  CLog::LogFC(LOGDEBUG, LOGVIDEO, "{}", json);
++
++  const std::string result = m_mediaAPIs->Feed(json.c_str());
++
++  if (result.find("Ok") != std::string::npos)
++  {
++    {
++      const std::lock_guard lock(m_timingMutex);
++      if (m_timing.fedVideoPts == NO_PTS)
++        CLog::LogF(LOGDEBUG, "First video timestamp: {} ns (reference {} ns)", feedPts.count(),
++                   m_timing.feedPosition.count());
++      m_timing.fedVideoPts = std::max(m_timing.fedVideoPts, feedPts);
++    }
++
++      m_videoStats.AddSampleBytes(static_cast<int>(size));
++      ++f.units;
++      if (u.fel != f.lastEnhanced && f.transitions < 24)
++      {
++        ++f.transitions;
++        CLog::Log(LOGINFO, "[FEL-DIAG] v10 unit={} fel={} pts={} reason={}",
++                  f.units, u.fel, pts.count(), felshvc_reason(f.ctx.get()));
++      }
++      f.lastEnhanced = u.fel;
++      if (u.fel) ++f.enhanced;
++      f.bytes += size;
++      f.waited = 0;
++      std::free(u.data);
++      u = {};
++      if (f.units == 1 || f.units == 71 || f.units == 358 || f.units % 1500 == 0)
++      {
++        CLog::Log(LOGINFO, "[FEL-DIAG] v10 accepted={} flagged={} bytes={} pts={}",
++                  f.units, f.enhanced, f.bytes, pts.count());
++        if (m_pipeline) f.Scan(static_cast<GstElement*>(m_pipeline->pipeline), "active");
++      }
++      continue;
++    }
++    if (result.find("BufferFull") != std::string::npos && ++f.waited < 1200)
++      return false;
++    f.Fail(result.c_str());
++  }
++  return true;
++}
++
+ bool CMediaPipelineWebOS::FeedVideoData(const std::shared_ptr<CDVDMsg>& msg)
+ {
+   if (m_feedingPaused)
+@@ -1595,6 +1721,45 @@ bool CMediaPipelineWebOS::FeedVideoData(const std::shared_ptr<CDVDMsg>& msg)
+   uint8_t* data = packet->pData;
+   size_t size = packet->iSize;
+ 
++  if (m_felLive && data && packet->iSize > 0)
++  {
++    auto& f = *m_felLive;
++    if (f.failed) return true;
++    if (packet->iStreamId != CONVERTED_STREAM_ID)
++    {
++      // Keep original packets until the converter and the TV path both accept FEL.
++      if (!f.armed) f.startup.push_back(msg);
++      ++f.packets;
++      const auto rc = felshvc_push(f.ctx.get(), FELSHVC_BL, data, size, pts.count());
++      if (rc != FELSHVC_OK || (!f.armed && ++f.probing > 32))
++      {
++        if (f.armed) { f.Fail(felshvc_reason(f.ctx.get())); return true; }
++        CLog::Log(LOGWARNING, "[FEL-DIAG] v10 P8 fallback rc={} reason={}", int(rc), felshvc_reason(f.ctx.get()));
++      }
++      else if (!f.Pull())
++        return true;
++      else if (!f.armed)
++      {
++        if (f.pending.fel && m_pipeline)
++          f.Scan(static_cast<GstElement*>(m_pipeline->pipeline), "pre-feed", true);
++        if (!f.armed)
++        {
++          CLog::Log(LOGWARNING, "[FEL-DIAG] v10 no SHVC activation, P8 fallback");
++        }
++      }
++      if (!f.armed)
++      {
++        // PutBack inserts at the head. Restore the first keyframe as well.
++        for (auto it = f.startup.rbegin(); it != f.startup.rend(); ++it)
++          m_messageQueueVideo.PutBack(*it);
++        m_felLive.reset();
++        return true;
++      }
++      f.startup.clear();
++      packet->iStreamId = CONVERTED_STREAM_ID;
++    }
++    if (m_felLive) return SendFelUnits();
++  }
+   // we have an input buffer, fill it.
+   if (data && m_bitstream)
+   {
+@@ -1820,6 +1985,21 @@ void CMediaPipelineWebOS::Process()
+       else if (msg->IsType(CDVDMsg::VIDEO_DRAIN))
+       {
+         CLog::LogF(LOGDEBUG, "Received video message: {}", msg->GetMessageType());
++        if (m_felLive && m_felLive->armed && !m_felLive->failed)
++        {
++          if (!m_felLive->draining)
++          {
++            m_felLive->draining = true;
++            if (felshvc_drain(m_felLive->ctx.get()) != FELSHVC_OK)
++              m_felLive->Fail("drain");
++          }
++          if (!SendFelUnits())
++          {
++            m_messageQueueVideo.PutBack(msg);
++            std::this_thread::sleep_for(10ms);
++            continue;
++          }
++        }
+         if (!m_mediaAPIs->pushEOS())
+           CLog::LogF(LOGERROR, "Failed to push EOS message");
+ 
+diff --git a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h
+index 2f6fd92..4f5ef06 100644
+--- a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h
++++ b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h
+@@ -39,6 +39,7 @@ struct PipelineGStreamerElements;
+ 
+ class CAEEncoderFFmpeg;
+ class CAudioBypassWebOS;
++struct FelLive;
+ class CBitstreamConverter;
+ class CRenderManager;
+ class CDVDOverlayContainer;
+@@ -296,6 +297,7 @@ public:
+    * @param speed Playback rate (per-mille units).
+    */
+   void SetSpeed(int speed);
++  bool HasAudioBypass() const { return m_bypassActive.load(); }
+ 
+   /**
+    * @brief Get current presentation timestamp in seconds.
+@@ -410,6 +412,7 @@ private:
+    * @return true if the packet was consumed, false if not.
+    */
+   bool FeedVideoData(const std::shared_ptr<CDVDMsg>& msg);
++  bool SendFelUnits();
+ 
+   /**
+    * @brief Render subtitle and overlay graphics at given timestamp.
+@@ -577,6 +580,7 @@ private:
+   VideoPicture m_picture{};
+   std::unique_ptr<StarfishMediaAPIs> m_mediaAPIs;
+   CDVDStreamInfo m_audioHint;
++  std::unique_ptr<FelLive> m_felLive;
+   CDVDStreamInfo m_videoHint;
+   std::unique_ptr<CBitstreamConverter> m_bitstream{nullptr};
+   std::unique_ptr<CDVDAudioCodec> m_audioCodec{nullptr};
+@@ -584,6 +588,7 @@ private:
+   std::unique_ptr<ActiveAE::CActiveAEBufferPoolResample> m_audioResample{nullptr};
+   std::unique_ptr<CAEEncoderFFmpeg> m_audioEncoder{nullptr};
+   std::unique_ptr<CAudioBypassWebOS> m_audioBypass{nullptr};
++  std::atomic<bool> m_bypassActive{false};
+   bool m_audioBypassable{true};
+   std::atomic<bool> m_paused{false};
+   CAELimiter m_audioLimiter;
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayerWebOS.cpp b/xbmc/cores/VideoPlayer/VideoPlayerWebOS.cpp
+index 7328db6..185144a 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayerWebOS.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayerWebOS.cpp
+@@ -173,5 +173,7 @@ void CVideoPlayerWebOS::UpdateContent()
+ 
+ bool CVideoPlayerWebOS::CanTempo()
+ {
+-  return m_mediaPipelineWebOS || CVideoPlayer::CanTempo();
++  if (m_mediaPipelineWebOS)
++    return !m_mediaPipelineWebOS->HasAudioBypass();
++  return CVideoPlayer::CanTempo();
+ }

@@ -1,0 +1,26 @@
+diff --git a/tools/webOS/packaging/appinfo.json.in b/tools/webOS/packaging/appinfo.json.in
+index d8075e3..89b9805 100644
+--- a/tools/webOS/packaging/appinfo.json.in
++++ b/tools/webOS/packaging/appinfo.json.in
+@@ -4,7 +4,7 @@
+   "vendor": "@COMPANY_NAME@",
+   "type": "native",
+   "main": "@APP_BINARY@",
+-  "title": "@APP_NAME@",
++  "title": "Kodi FEL Test",
+   "icon": "icon.png",
+   "largeIcon": "largeIcon.png",
+   "iconColor": "#FFFFFF",
+diff --git a/version.txt b/version.txt
+index aede558..d9c2168 100644
+--- a/version.txt
++++ b/version.txt
+@@ -12,7 +12,7 @@ VERSION_TAG ALPHA1
+ VERSION_CODE 22.90.701
+ ADDON_API 22.90.701
+ ADDON_REPOS repository.xbmc.org|https://mirrors.kodi.tv
+-APP_PACKAGE org.xbmc.kodi
++APP_PACKAGE org.zakugif.kodi.felprobe
+ PACKAGE_IDENTITY XBMCFoundation.Kodi
+ PACKAGE_PUBLISHER C62BD90A-CDD8-477F-96C3-B25992247B97
+ PACKAGE_DESCRIPTION Kodi is an open source (GPL) software media center for playing videos, music, pictures, games, and more.

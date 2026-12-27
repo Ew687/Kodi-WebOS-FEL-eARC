@@ -1,0 +1,14 @@
+# Local build outputs and test material
+kodi/
+output/
+bundle/
+.ccache/
+*.ipk
+*.zip
+*.tar
+*.tar.gz
+*.log
+*.mkv
+*.m2ts
+*.mp4
+__pycache__/

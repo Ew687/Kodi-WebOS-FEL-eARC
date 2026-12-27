@@ -1,0 +1,16 @@
+{
+  "id": "org.zakugif.kodi.felprobe",
+  "version": "22.90.711",
+  "vendor": "Kodi Foundation",
+  "type": "native",
+  "main": "kodi-webos",
+  "title": "Kodi FEL Test",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#FFFFFF",
+  "splashBackground": "media/applaunch_screen.png",
+  "spinnerOnLaunch": false,
+  "handlesRelaunch": true,
+  "nativeLifeCycleInterfaceVersion": 2,
+  "requiredMemory": 500
+}
