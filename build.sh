@@ -14,8 +14,8 @@ git fetch --depth=1 https://github.com/Redgrave961/xbmc.git "$sha"
 git checkout --detach FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$sha"
 git grep -q 'STREAM_TYPE_TRUEHD' -- '*AudioBypassWebOS.cpp'
-sed -i 's/^APP_PACKAGE org.xbmc.kodi$/APP_PACKAGE org.zakugif.kodi.earc/' version.txt
-sed -i 's/"title": "@APP_NAME@"/"title": "Kodi eARC Test"/' tools/webOS/packaging/appinfo.json.in
+sed -i 's/^APP_PACKAGE org.xbmc.kodi$/APP_PACKAGE org.xbmc.kodi/' version.txt
+sed -i 's/"title": "@APP_NAME@"/"title": "Kodi"/' tools/webOS/packaging/appinfo.json.in
 git diff > "$out/branding.patch"
 echo "$sha" > "$out/source.txt"
 echo '::group::Runner disk space'
@@ -58,7 +58,7 @@ ccache --zero-stats
 make -C tools/depends/target/cmakebuildsys CMAKE_EXTRA_ARGUMENTS="-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
 cd build
 meta=tools/webOS/packaging/appinfo.json
-jq -e '.id=="org.zakugif.kodi.earc" and .title=="Kodi eARC Test"' "$meta"
+jq -e '.id=="org.xbmc.kodi" and .title=="Kodi"' "$meta"
 make -j"$jobs"
 make strip
 cp "$meta" "$out/"
