@@ -44,7 +44,7 @@ pkg=${packages[0]}
 test -s "$pkg"
 ar t "$pkg" | grep -Fx 'control.tar.gz'
 ar p "$pkg" data.tar.gz | tar -tzf - > "$RUNNER_TEMP/ipk-files.txt"
-manifest=$(grep -E "(^|/)applications/org[.]zakugif[.]kodi[.]earc/appinfo[.]json$" "$RUNNER_TEMP/ipk-files.txt")
+manifest=$(grep -E "(^|/)applications/org[.]xbmc[.]kodi/appinfo[.]json$" "$RUNNER_TEMP/ipk-files.txt")
 ar p "$pkg" data.tar.gz | tar -xzOf - "$manifest" | jq -e --arg id "$id" '.id==$id and .title=="Kodi"'
 grep -Fx "$(dirname "$manifest")/$(jq -r .main appinfo.json)" "$RUNNER_TEMP/ipk-files.txt"
 for file in addon.xml script.py autoexec.py LICENSE; do
