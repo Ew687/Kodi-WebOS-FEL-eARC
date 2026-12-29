@@ -47,7 +47,7 @@ jobs:
         id: bundle
         with:
           path: bundle/kodi.tar
-          key: bundle-fel-univ-v1-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','package.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','.github/workflows/webos-fel-universal.yml') }}
+          key: bundle-fel-univ-v2-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','package.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','.github/workflows/webos-fel-universal.yml') }}
 
       - uses: actions/cache/restore@v6
         if: steps.bundle.outputs.cache-hit != 'true'
