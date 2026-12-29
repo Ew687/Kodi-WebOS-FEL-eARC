@@ -1,29 +1,3 @@
-diff --git a/tools/webOS/packaging/appinfo.json.in b/tools/webOS/packaging/appinfo.json.in
-index d8075e3..89b9805 100644
---- a/tools/webOS/packaging/appinfo.json.in
-+++ b/tools/webOS/packaging/appinfo.json.in
-@@ -4,7 +4,7 @@
-   "vendor": "@COMPANY_NAME@",
-   "type": "native",
-   "main": "@APP_BINARY@",
--  "title": "@APP_NAME@",
-+  "title": "Kodi FEL Test",
-   "icon": "icon.png",
-   "largeIcon": "largeIcon.png",
-   "iconColor": "#FFFFFF",
-diff --git a/version.txt b/version.txt
-index aede558..d9c2168 100644
---- a/version.txt
-+++ b/version.txt
-@@ -12,7 +12,7 @@ VERSION_TAG ALPHA1
- VERSION_CODE 22.90.701
- ADDON_API 22.90.701
- ADDON_REPOS repository.xbmc.org|https://mirrors.kodi.tv
--APP_PACKAGE org.xbmc.kodi
-+APP_PACKAGE org.zakugif.kodi.felprobe
- PACKAGE_IDENTITY XBMCFoundation.Kodi
- PACKAGE_PUBLISHER C62BD90A-CDD8-477F-96C3-B25992247B97
- PACKAGE_DESCRIPTION Kodi is an open source (GPL) software media center for playing videos, music, pictures, games, and more.
 diff --git a/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp b/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp
 index 46fcbc2..fc1e9e9 100644
 --- a/xbmc/cores/VideoPlayer/AudioBypassWebOS.cpp
@@ -617,21 +591,21 @@ index 2f6fd92..4f5ef06 100644
  class CRenderManager;
  class CDVDOverlayContainer;
 @@ -296,6 +297,7 @@ public:
-    * @param speed Playback rate (per-mille units).
+- @param speed Playback rate (per-mille units).
     */
    void SetSpeed(int speed);
 +  bool HasAudioBypass() const { return m_bypassActive.load(); }
  
    /**
-    * @brief Get current presentation timestamp in seconds.
+- @brief Get current presentation timestamp in seconds.
 @@ -410,6 +412,7 @@ private:
-    * @return true if the packet was consumed, false if not.
+- @return true if the packet was consumed, false if not.
     */
    bool FeedVideoData(const std::shared_ptr<CDVDMsg>& msg);
 +  bool SendFelUnits();
  
    /**
-    * @brief Render subtitle and overlay graphics at given timestamp.
+- @brief Render subtitle and overlay graphics at given timestamp.
 @@ -577,6 +580,7 @@ private:
    VideoPicture m_picture{};
    std::unique_ptr<StarfishMediaAPIs> m_mediaAPIs;
