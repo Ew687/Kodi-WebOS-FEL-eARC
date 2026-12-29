@@ -2,9 +2,9 @@
 set -euo pipefail
 tar -xf bundle/kodi.tar
 test "$(head -n1 output/source.txt)" = "$KODI_SHA"
-id=org.zakugif.kodi.earc
+id=org.xbmc.kodi
 meta=packaging/appinfo.json
-jq -e --arg id "$id" '.id==$id and .title=="Kodi eARC Test"' "$meta"
+jq -e --arg id "$id" '.id==$id and .title=="Kodi"' "$meta"
 test -x "packaging/$(jq -r .main "$meta")"
 # Bundle upstream webOS Jailer Fix as a disableable system add-on.
 rev=4d8c129cb2386a33f97d6a3c4195774c68e699c5
@@ -45,7 +45,7 @@ test -s "$pkg"
 ar t "$pkg" | grep -Fx 'control.tar.gz'
 ar p "$pkg" data.tar.gz | tar -tzf - > "$RUNNER_TEMP/ipk-files.txt"
 manifest=$(grep -E "(^|/)applications/org[.]zakugif[.]kodi[.]earc/appinfo[.]json$" "$RUNNER_TEMP/ipk-files.txt")
-ar p "$pkg" data.tar.gz | tar -xzOf - "$manifest" | jq -e --arg id "$id" '.id==$id and .title=="Kodi eARC Test"'
+ar p "$pkg" data.tar.gz | tar -xzOf - "$manifest" | jq -e --arg id "$id" '.id==$id and .title=="Kodi"'
 grep -Fx "$(dirname "$manifest")/$(jq -r .main appinfo.json)" "$RUNNER_TEMP/ipk-files.txt"
 for file in addon.xml script.py autoexec.py LICENSE; do
   grep -Fx "$(dirname "$manifest")/$addon/$file" "$RUNNER_TEMP/ipk-files.txt"
