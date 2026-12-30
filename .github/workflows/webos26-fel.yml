@@ -152,7 +152,17 @@ jobs:
           set -o pipefail
           rm -f build-webos26/CMakeCache.txt
           python3 -c 'import re, pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("*.cmake -DENABLE_INTERNAL_FLATBUFFERS=ON", "*.cmake"); s = re.sub(r"(?m)^([ \t]*cmake[ \t]+)(?!.*ENABLE_INTERNAL_FLATBUFFERS)", r"\1-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DLIBTOOL=/usr/bin/libtool ", s, count=1); p.write_text(s)'
-          bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"
+          if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
+            :
+          else
+            rc=$?
+            echo "=== OSTATNIE BLEDY NINJA ==="
+            grep -nE "FAILED:|error:|Error [0-9]|ninja: build stopped" "$RUNNER_TEMP/compile.log" | tail -n 40 || true
+            echo "=== OGON compile.log ==="
+            tail -n 80 "$RUNNER_TEMP/compile.log"
+            find build-webos26 -name "*.log" -mmin -15 -print -exec tail -n 40 {} + 2>/dev/null || true
+            exit "$rc"
+          fi
 
       - name: Upload .ipk artifact
         uses: actions/upload-artifact@v4
