@@ -103,7 +103,7 @@ jobs:
             libasound2-dev \
             libpulse-dev \
             zlib1g-dev
-          for pkg in libwaylandpp-dev waylandpp-dev libcdio-dev libbluray-dev libplist-dev; do
+          for pkg in libdisplay-info-dev libwaylandpp-dev waylandpp-dev libcdio-dev libcdio++-dev libbluray-dev libplist-dev; do
             if apt-cache show "$pkg" >/dev/null 2>&1; then
               sudo apt-get install -y --no-install-recommends "$pkg" || true
             fi
@@ -117,7 +117,7 @@ jobs:
           echo "libtool: ${LIBTOOL_BIN:-missing}"
           echo "meson: $(command -v meson || echo missing)"
           meson --version | sed -n '1p' || true
-          pkg-config --modversion libinput 2>/dev/null || echo "libinput: brak w pkg-config"
+          pkg-config --modversion libdisplay-info 2>/dev/null || echo "libdisplay-info: brak w pkg-config"
 
       - name: Prepare source and verify SDK
         run: |
