@@ -156,11 +156,12 @@ jobs:
             :
           else
             rc=$?
-            echo "=== OSTATNIE BLEDY NINJA ==="
-            grep -nE "FAILED:|error:|Error [0-9]|ninja: build stopped" "$RUNNER_TEMP/compile.log" | tail -n 40 || true
-            echo "=== OGON compile.log ==="
-            tail -n 80 "$RUNNER_TEMP/compile.log"
-            find build-webos26 -name "*.log" -mmin -15 -print -exec tail -n 40 {} + 2>/dev/null || true
+            echo "=== KONTEKST PRZED FAILED ==="
+            grep -n -C 15 "FAILED:" "$RUNNER_TEMP/compile.log" | tail -n 120 || true
+            echo "=== OSTATNIE 60 LINII compile.log ==="
+            tail -n 60 "$RUNNER_TEMP/compile.log"
+            echo "=== FFBUILD CONFIG.LOG (JEZELI JEST) ==="
+            find build-webos26 -path "*/ffbuild/config.log" -exec tail -n 40 {} + 2>/dev/null || true
             exit "$rc"
           fi
 
