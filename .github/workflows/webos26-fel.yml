@@ -41,6 +41,9 @@ jobs:
           key: webos26-kodi-bundle-fcb9eae8e1-v1
 
       - name: Install system build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: a
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -49,7 +52,6 @@ jobs:
             libtool \
             autoconf \
             automake \
-            cmake \
             ninja-build \
             pkg-config \
             python3 \
@@ -78,8 +80,10 @@ jobs:
             libspdlog-dev \
             nlohmann-json3-dev \
             zlib1g-dev
-          which libtool
-          libtool --version | head -n 1
+          command -v cmake || sudo apt-get install -y --no-install-recommends cmake
+          LIBTOOL_BIN="$(command -v libtool)"
+          echo "libtool: $LIBTOOL_BIN"
+          "$LIBTOOL_BIN" --version | sed -n '1p'
 
       - name: Prepare source and verify SDK
         run: |
