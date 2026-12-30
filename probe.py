@@ -176,6 +176,43 @@ def patch_audio_hint_publish(cpp_name):
     print(snippet)
 
 
+def patch_audio_buffers_atomic(ah_name):
+    p = root / ah_name
+    src = p.read_text()
+    if "std::atomic<unsigned int> m_buffers" in src:
+        return
+
+    anchor = "  unsigned int m_buffers{0};"
+    extra = """  void CheckTrueHDStartup();
+  std::optional<std::chrono::steady_clock::time_point> m_fullSince;
+  std::optional<std::chrono::steady_clock::time_point> m_nextCheck;
+  unsigned int m_lastCount{0};
+  unsigned int m_reports{0};
+  bool m_retried{false};
+  bool m_progressed{false};
+  bool m_flowWarned{false};"""
+    replacement = "  std::atomic<unsigned int> m_buffers{0};\n" + extra
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, replacement, 1))
+        return
+
+    pattern = r'(?m)^([ \t]*)(?:std::atomic<[^>]+>|unsigned int|uint32_t)\s+m_buffers(?:\{[^}]*\}|\s*=\s*[^;]+)?;\s*$'
+    new_src, count = re.subn(
+        pattern,
+        r'\1std::atomic<unsigned int> m_buffers{0};\n' + extra,
+        src,
+        count=1,
+    )
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("m_buffers")
+    snippet = src[max(0, idx - 250):idx + 450] if idx != -1 else src[:450]
+    print("[FEL-PROBE-WARN] Nie dopasowano m_buffers w AudioBypassWebOS.h; kontekst:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -360,15 +397,7 @@ patch("AudioBypassWebOS.cpp", "      return CAEStreamInfo::STREAM_TYPE_DTSHD;", 
 ac = "AudioBypassWebOS.cpp"
 ah = "AudioBypassWebOS.h"
 patch(ah, "#include <cstdint>", "#include <atomic>\n#include <chrono>\n#include <cstdint>")
-patch(ah, "  unsigned int m_buffers{0};", """  std::atomic<unsigned int> m_buffers{0};
-  void CheckTrueHDStartup();
-  std::optional<std::chrono::steady_clock::time_point> m_fullSince;
-  std::optional<std::chrono::steady_clock::time_point> m_nextCheck;
-  unsigned int m_lastCount{0};
-  unsigned int m_reports{0};
-  bool m_retried{false};
-  bool m_progressed{false};
-  bool m_flowWarned{false};""")
+patch_audio_buffers_atomic(ah)
 patch(ac, "  Sync();\n  if (m_pipeline && started", """  Sync();
   CheckTrueHDStartup();
   if (m_pipeline && started""")
