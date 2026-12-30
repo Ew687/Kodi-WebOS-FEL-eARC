@@ -75,6 +75,31 @@ def patch_openvideo_hint_check(cpp_name):
     print(snippet)
 
 
+def patch_videoplayer_cantempo():
+    p = root / "VideoPlayerWebOS.cpp"
+    src = p.read_text()
+    anchor = "  return m_mediaPipelineWebOS || CVideoPlayer::CanTempo();"
+    replacement = """  if (m_mediaPipelineWebOS)
+    return !m_mediaPipelineWebOS->HasAudioBypass();
+  return CVideoPlayer::CanTempo();"""
+    if "HasAudioBypass()" in src:
+        return
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, replacement, 1))
+        return
+
+    pattern = r'(?m)^([ \t]*)return\s+m_mediaPipelineWebOS\s*\|\|\s*CVideoPlayer::CanTempo\(\);\s*$'
+    new_src, count = re.subn(pattern, replacement, src, count=1)
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("CanTempo")
+    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
+    print("[FEL-PROBE-WARN] Nie dopasowano CanTempo w VideoPlayerWebOS.cpp; kontekst:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -224,10 +249,7 @@ patch(h, "  void SetSpeed(int speed);", """  void SetSpeed(int speed);
   bool HasAudioBypass() const { return m_bypassActive.load(); }""")
 patch(h, "  bool m_audioBypassable{true};", """  std::atomic<bool> m_bypassActive{false};
   bool m_audioBypassable{true};""")
-patch("VideoPlayerWebOS.cpp", "  return m_mediaPipelineWebOS || CVideoPlayer::CanTempo();",
-      """  if (m_mediaPipelineWebOS)
-    return !m_mediaPipelineWebOS->HasAudioBypass();
-  return CVideoPlayer::CanTempo();""")
+patch_videoplayer_cantempo()
 patch(cpp, "\n}\n\nvoid CMediaPipelineWebOS::UpdateAudioBypass()", """
   m_bypassActive.store(m_audioBypass != nullptr);
   CLog::Log(LOGINFO, "[EARC-DIAG] v9 codec={} profile={} bypass={} bitstream={} decoder={}",
