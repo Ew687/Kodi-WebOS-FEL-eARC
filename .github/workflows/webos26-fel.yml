@@ -40,9 +40,27 @@ jobs:
           path: ~/kodi-bundle
           key: webos26-kodi-bundle-fcb9eae8e1-v1
 
+      - name: Install system build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libudev-dev \
+            python3 \
+            curl \
+            ca-certificates \
+            git
+
       - name: Prepare source and verify SDK
         run: |
           set -euo pipefail
+          echo "--- SDK cache check ---"
+          ls -la ~/webos-sdk ~/.webos 2>/dev/null || true
+          find "${HOME}/webos-sdk" -maxdepth 4 -name "*.cmake" 2>/dev/null || true
           bash build.sh setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
           python3 probe.py
 
