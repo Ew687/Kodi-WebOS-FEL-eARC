@@ -100,6 +100,35 @@ def patch_videoplayer_cantempo():
     print(snippet)
 
 
+def patch_audiobypass_reset(cpp_name):
+    p = root / cpp_name
+    src = p.read_text()
+    if "m_audioBypass = nullptr;\n  m_bypassActive.store(false);" in src:
+        return
+
+    anchor = "  m_audioBypass = nullptr;\n\n  if (!m_mediaAPIs->Unload())"
+    replacement = "  m_audioBypass = nullptr;\n  m_bypassActive.store(false);\n\n  if (!m_mediaAPIs->Unload())"
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, replacement, 1))
+        return
+
+    pattern = r'(?m)^([ \t]*)m_audioBypass\s*=\s*nullptr;\s*\n((?:[ \t]*\n)*)([ \t]*)if\s*\(!m_mediaAPIs->Unload\(\)\)'
+    new_src, count = re.subn(
+        pattern,
+        r'\1m_audioBypass = nullptr;\n\1m_bypassActive.store(false);\n\2\3if (!m_mediaAPIs->Unload())',
+        src,
+        count=1,
+    )
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("m_audioBypass = nullptr")
+    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
+    print("[FEL-PROBE-WARN] Nie dopasowano m_audioBypass = nullptr w MediaPipelineWebOS.cpp; kontekst:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -259,8 +288,7 @@ patch(cpp, "\n}\n\nvoid CMediaPipelineWebOS::UpdateAudioBypass()", """
 }
 
 void CMediaPipelineWebOS::UpdateAudioBypass()""")
-patch(cpp, "  m_audioBypass = nullptr;\n\n  if (!m_mediaAPIs->Unload())",
-      "  m_audioBypass = nullptr;\n  m_bypassActive.store(false);\n\n  if (!m_mediaAPIs->Unload())")
+patch_audiobypass_reset(cpp)
 
 # Respect the global switch in eligibility checks as well as opening the stream.
 patch(cpp, "  return CAudioBypassWebOS::GetPassthroughType(hint) || CAudioBypassWebOS::GetPCMFormat(hint);",
