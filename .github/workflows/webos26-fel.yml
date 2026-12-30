@@ -156,13 +156,13 @@ jobs:
             :
           else
             rc=$?
-            echo "=== STAMP / ERR LOGS ==="
-            find build-webos26 -name "*err*.log" -o -name "*out*.log" 2>/dev/null | sort | tail -n 30 | while read -r f; do
+            echo "=== FFMPEG STAMP LOGS ==="
+            find build-webos26/build/build-ffmpeg -type f \( -name "*configure*" -o -name "config.log" \) 2>/dev/null | sort | while read -r f; do
               echo "--- $f ---"
-              tail -n 35 "$f"
+              tail -n 60 "$f"
             done
-            echo "=== BLEDY W compile.log ==="
-            grep -nE "FAILED:|error:|fatal error:|CMake Error|make\[[0-9]+\]: \*\*\*" "$RUNNER_TEMP/compile.log" | tail -n 60 || true
+            echo "=== KONTEKST WOKOL build-ffmpeg-configure ==="
+            grep -n -C 25 "build-ffmpeg-configure" "$RUNNER_TEMP/compile.log" | tail -n 100 || true
             exit "$rc"
           fi
 
