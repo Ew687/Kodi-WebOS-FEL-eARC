@@ -153,28 +153,28 @@ jobs:
           rm -rf build-webos26
           git checkout -- build.sh 2>/dev/null || true
           python3 - <<'PY'
-import pathlib, re
-p = pathlib.Path("build.sh")
-s = p.read_text()
-flags = (
-    " -DENABLE_INTERNAL_FLATBUFFERS=ON"
-    " -DENABLE_INTERNAL_FSTRCMP=ON"
-    " -DENABLE_INTERNAL_TAGLIB=ON"
-    " -DENABLE_INTERNAL_TINYXML2=ON"
-    " -DENABLE_INTERNAL_SWIG=ON"
-    " -DENABLE_TESTING=OFF"
-    " -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-    " -DLIBTOOL=/usr/bin/libtool"
-)
-out = []
-for line in s.splitlines(keepends=True):
-    if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line) and "ENABLE_INTERNAL_FLATBUFFERS" not in line:
-        line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
-        if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
-            line = line.rstrip("\r\n") + flags + "\n"
-    out.append(line)
-p.write_text("".join(out))
-PY
+          import pathlib, re
+          p = pathlib.Path("build.sh")
+          s = p.read_text()
+          flags = (
+              " -DENABLE_INTERNAL_FLATBUFFERS=ON"
+              " -DENABLE_INTERNAL_FSTRCMP=ON"
+              " -DENABLE_INTERNAL_TAGLIB=ON"
+              " -DENABLE_INTERNAL_TINYXML2=ON"
+              " -DENABLE_INTERNAL_SWIG=ON"
+              " -DENABLE_TESTING=OFF"
+              " -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+              " -DLIBTOOL=/usr/bin/libtool"
+          )
+          out = []
+          for line in s.splitlines(keepends=True):
+              if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line) and "ENABLE_INTERNAL_FLATBUFFERS" not in line:
+                  line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
+                  if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
+                      line = line.rstrip("\r\n") + flags + "\n"
+              out.append(line)
+          p.write_text("".join(out))
+          PY
           grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
             :
