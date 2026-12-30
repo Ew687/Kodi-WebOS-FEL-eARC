@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 root = Path("kodi/xbmc/cores/VideoPlayer")
 
@@ -52,7 +53,18 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
   }
   CLog::Log(LOGINFO, "[FEL-DIAG] v10 match={} enabled={} profile={}", felSample,
             bool(m_felLive), int(videoHint.dovi.dv_profile));""")
-patch(cpp, "    if (m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)", "    if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)")
+
+p_cpp = root / cpp
+src_cpp = p_cpp.read_text()
+new_src_cpp, n_subs = re.subn(
+    r'^(\s*)if \(m_videoHint\.codec == hint\.codec && m_videoHint\.hdrType == hint\.hdrType([^\n]*)\)$',
+    r'\1if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType\2)',
+    src_cpp,
+    flags=re.M,
+)
+assert n_subs == 1, (cpp, "OpenVideoStream hint check", n_subs)
+p_cpp.write_text(new_src_cpp)
+
 patch(cpp, "  FlushVideoMessages();\n  if (m_bitstream)", """  FlushVideoMessages();
   if (m_felLive) m_felLive->Reset();
   if (m_bitstream)""")
