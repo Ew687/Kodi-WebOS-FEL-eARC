@@ -93,6 +93,11 @@ jobs:
             libspdlog-dev \
             nlohmann-json3-dev \
             zlib1g-dev
+          for pkg in libwaylandpp-dev waylandpp-dev; do
+            if apt-cache show "$pkg" >/dev/null 2>&1; then
+              sudo apt-get install -y --no-install-recommends "$pkg" || true
+            fi
+          done
           LIBTOOL_BIN="$(command -v libtool || true)"
           if [ -z "$LIBTOOL_BIN" ] && [ -x /usr/bin/libtoolize ]; then
             sudo ln -sf /usr/bin/libtoolize /usr/local/bin/libtool
@@ -102,6 +107,7 @@ jobs:
           echo "libtool: ${LIBTOOL_BIN:-missing}"
           echo "meson: $(command -v meson || echo missing)"
           meson --version | sed -n '1p' || true
+          pkg-config --modversion wayland-client++ 2>/dev/null || echo "wayland-client++: brak w pkg-config"
 
       - name: Prepare source and verify SDK
         run: |
