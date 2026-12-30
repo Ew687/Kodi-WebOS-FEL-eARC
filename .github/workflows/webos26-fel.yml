@@ -24,21 +24,21 @@ jobs:
             ~/webos-sdk
             ~/.webos
             ~/node_modules
-          key: webos26-sdk-v1
+          key: webos26-sdk-${{ hashFiles('.github/workflows/webos26-fel.yml') }}
 
       - name: Restore Kodi depends cache
         id: deps
         uses: actions/cache@v4
         with:
           path: ~/kodi-deps
-          key: webos26-kodi-deps-fcb9eae8e1-v1
+          key: webos26-kodi-deps-fcb9eae8e1-${{ hashFiles('build.sh') }}
 
       - name: Restore build bundle cache
         id: bundle
         uses: actions/cache@v4
         with:
           path: ~/kodi-bundle
-          key: webos26-kodi-bundle-fcb9eae8e1-v1
+          key: webos26-kodi-bundle-fcb9eae8e1-${{ hashFiles('build.sh') }}
 
       - name: Install system build dependencies
         env:
@@ -146,7 +146,7 @@ jobs:
 
       - name: Compile Kodi .ipk
         env:
-          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DLIBTOOL=/usr/bin/libtool"
+          LIBTOOL: /usr/bin/libtool
         run: |
           set -euo pipefail
           set -o pipefail
@@ -184,24 +184,48 @@ jobs:
           p.write_text(s2)
           PY
           python3 - <<'PY'
-          import pathlib, re
-          kodi_dir = pathlib.Path("kodi")
-          if kodi_dir.exists():
-              for f in kodi_dir.rglob("*"):
+          import pathlib
+          for root in (pathlib.Path("build.sh"), pathlib.Path("kodi"), pathlib.Path("build-webos26")):
+              if not root.exists():
+                  continue
+              files = [root] if root.is_file() else list(root.rglob("*"))
+              for f in files:
                   if not f.is_file() or f.stat().st_size > 2_000_000:
-                      continue
-                  if f.suffix not in (".cmake", ".txt", ".sh", ".in"):
                       continue
                   try:
                       txt = f.read_text(errors="ignore")
                   except Exception:
                       continue
-                  txt2 = txt
-                  if "CORE_PLATFORM_NAME" in txt2:
-                      txt2 = re.sub(r'"?-DCORE_PLATFORM_NAME=\$\{CORE_PLATFORM_NAME\}"?', '"-DCORE_PLATFORM_NAME=x11;wayland;gbm"', txt2)
-                      txt2 = txt2.replace("CORE_PLATFORM_NAME=x11 wayland gbm", 'CORE_PLATFORM_NAME="x11;wayland;gbm"')
-                  if txt2 != txt:
-                      f.write_text(txt2)
+                  if "CORE_PLATFORM_NAME" in txt:
+                      txt2 = txt.replace(
+                          "-DCORE_PLATFORM_NAME=x11 wayland gbm",
+                          '"-DCORE_PLATFORM_NAME=x11;wayland;gbm"',
+                      ).replace(
+                          "CORE_PLATFORM_NAME=x11 wayland gbm",
+                          'CORE_PLATFORM_NAME="x11;wayland;gbm"',
+                      )
+                      if txt2 != txt:
+                          f.write_text(txt2)
+          PY
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("build-webos26/build.ninja")
+          if p.exists():
+              txt = p.read_text(errors="ignore")
+              txt2 = re.sub(
+                  r'(-DCORE_PLATFORM_NAME=x11)\s+wayland\s+gbm(?=\s+-DCPU=)',
+                  r'\1;wayland;gbm',
+                  txt,
+              )
+              txt2 = txt2.replace(
+                  'build-webos26/build/build-ffmpeg/src/build-ffmpeg-build/wayland',
+                  '',
+              ).replace(
+                  'build-webos26/build/build-ffmpeg/src/build-ffmpeg-build/gbm',
+                  '',
+              )
+              if txt2 != txt:
+                  p.write_text(txt2)
           PY
           grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
