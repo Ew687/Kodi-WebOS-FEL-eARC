@@ -69,6 +69,7 @@ jobs:
             liblzo2-dev \
             libtag1-dev \
             libtinyxml-dev \
+            libtinyxml2-dev \
             libfreetype-dev \
             libfribidi-dev \
             libfontconfig-dev \
@@ -121,12 +122,12 @@ jobs:
 
       - name: Compile Kodi .ipk
         env:
-          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DLIBTOOL=/usr/bin/libtool"
+          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DLIBTOOL=/usr/bin/libtool"
         run: |
           set -euo pipefail
           set -o pipefail
           rm -f build-webos26/CMakeCache.txt
-          python3 -c 'import re, pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("*.cmake -DENABLE_INTERNAL_FLATBUFFERS=ON", "*.cmake"); s = re.sub(r"(?m)^([ \t]*cmake[ \t]+)(?!.*ENABLE_INTERNAL_FLATBUFFERS)", r"\1-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DLIBTOOL=/usr/bin/libtool ", s, count=1); p.write_text(s)'
+          python3 -c 'import re, pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("*.cmake -DENABLE_INTERNAL_FLATBUFFERS=ON", "*.cmake"); s = re.sub(r"(?m)^([ \t]*cmake[ \t]+)(?!.*ENABLE_INTERNAL_FLATBUFFERS)", r"\1-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DLIBTOOL=/usr/bin/libtool ", s, count=1); p.write_text(s)'
           bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"
 
       - name: Upload .ipk artifact
