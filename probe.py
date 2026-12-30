@@ -1,13 +1,36 @@
 from pathlib import Path
+
 root = Path("kodi/xbmc/cores/VideoPlayer")
+
+
 def patch(name, anchor, replacement):
     p = root / name
     src = p.read_text()
-    assert src.count(anchor) == 1, (name,anchor)
-    p.write_text(src.replace(anchor,replacement))
+    assert src.count(anchor) == 1, (name, anchor)
+    p.write_text(src.replace(anchor, replacement))
+
+
+def patch_cmake_fel():
+    p = root / "CMakeLists.txt"
+    src = p.read_text()
+    if "felshvc.c" in src:
+        return
+
+    anchor = "list(APPEND SOURCES AudioBypassWebOS.cpp"
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, "list(APPEND SOURCES felshvc.c AudioBypassWebOS.cpp", 1))
+        return
+
+    if "AudioBypassWebOS.cpp" in src:
+        p.write_text(src.replace("AudioBypassWebOS.cpp", "felshvc.c\n                    AudioBypassWebOS.cpp", 1))
+        return
+
+    p.write_text(src + "\nlist(APPEND SOURCES felshvc.c)\n")
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
-patch("CMakeLists.txt", "list(APPEND SOURCES AudioBypassWebOS.cpp", "list(APPEND SOURCES felshvc.c AudioBypassWebOS.cpp")
+patch_cmake_fel()
 patch(h, "class CBitstreamConverter;", "struct FelLive;\nclass CBitstreamConverter;")
 patch(h, "  CDVDStreamInfo m_videoHint;", "  std::unique_ptr<FelLive> m_felLive;\n  CDVDStreamInfo m_videoHint;")
 patch(cpp, '#include "AudioBypassWebOS.h"', '#include "AudioBypassWebOS.h"\n#include "FelProbe.inc"')
@@ -30,7 +53,7 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
   CLog::Log(LOGINFO, "[FEL-DIAG] v10 match={} enabled={} profile={}", felSample,
             bool(m_felLive), int(videoHint.dovi.dv_profile));""")
 patch(cpp, "    if (m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)", "    if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)")
-patch(cpp, "  FlushVideoMessages();\\n  if (m_bitstream)".replace("\\n","\n"), """  FlushVideoMessages();
+patch(cpp, "  FlushVideoMessages();\n  if (m_bitstream)", """  FlushVideoMessages();
   if (m_felLive) m_felLive->Reset();
   if (m_bitstream)""")
 patch(cpp, "  // we have an input buffer, fill it.\n  if (data && m_bitstream)", """  if (m_felLive && data && packet->iSize > 0)
@@ -91,9 +114,9 @@ patch(cpp, "        if (!m_mediaAPIs->pushEOS())", """        if (m_felLive && m
         }
         if (!m_mediaAPIs->pushEOS())""")
 start = "bool CMediaPipelineWebOS::FeedVideoData(const std::shared_ptr<CDVDMsg>& msg)"
-src = (root/cpp).read_text()
-init = src[src.index("  PreparePlaybackPosition(pts);",src.index(start)):src.index("  if (!CanFeedVideo())",src.index(start))]
-send = src[src.index("  const auto feedPts =",src.index(start)):src.index("    m_videoStats.AddSampleBytes",src.index(start))]
+src = (root / cpp).read_text()
+init = src[src.index("  PreparePlaybackPosition(pts);", src.index(start)):src.index("  if (!CanFeedVideo())", src.index(start))]
+send = src[src.index("  const auto feedPts =", src.index(start)):src.index("    m_videoStats.AddSampleBytes", src.index(start))]
 patch(cpp, start, """bool CMediaPipelineWebOS::SendFelUnits()
 {
   auto& f = *m_felLive;
