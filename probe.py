@@ -213,6 +213,37 @@ def patch_audio_buffers_atomic(ah_name):
     print(snippet)
 
 
+def patch_sync_truehd_check(ac_name):
+    p = root / ac_name
+    src = p.read_text()
+    if "CheckTrueHDStartup();" in src:
+        return
+
+    anchor = "  Sync();\n  if (m_pipeline && started"
+    replacement = "  Sync();\n  CheckTrueHDStartup();\n  if (m_pipeline && started"
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, replacement, 1))
+        return
+
+    pattern = r'(?m)^([ \t]*)Sync\(\);\s*\n([ \t]*)if\s*\([^\n]*started[^\n]*\)'
+    new_src, count = re.subn(
+        pattern,
+        r'\1Sync();\n\1CheckTrueHDStartup();\n\2if (\g<0>'.replace(r'\g<0>', ''),
+        src,
+        count=1,
+    )
+    pattern2 = r'(?m)^([ \t]*)Sync\(\);\s*\n([ \t]*)(if\s*\([^\n]*started[^\n]*\))'
+    new_src, count = re.subn(pattern2, r'\1Sync();\n\1CheckTrueHDStartup();\n\2\3', src, count=1)
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("Sync();")
+    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
+    print("[FEL-PROBE-WARN] Nie dopasowano Sync() + started w AudioBypassWebOS.cpp; kontekst:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -398,9 +429,7 @@ ac = "AudioBypassWebOS.cpp"
 ah = "AudioBypassWebOS.h"
 patch(ah, "#include <cstdint>", "#include <atomic>\n#include <chrono>\n#include <cstdint>")
 patch_audio_buffers_atomic(ah)
-patch(ac, "  Sync();\n  if (m_pipeline && started", """  Sync();
-  CheckTrueHDStartup();
-  if (m_pipeline && started""")
+patch_sync_truehd_check(ac)
 patch(ac, "  m_playing = playing;", """  m_playing = playing;
   if (!playing)
     m_fullSince.reset();""")
