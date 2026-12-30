@@ -68,6 +68,7 @@ jobs:
             flatbuffers-compiler \
             liblzo2-dev \
             libtag1-dev \
+            libtinyxml-dev \
             libfreetype-dev \
             libfribidi-dev \
             libfontconfig-dev \
