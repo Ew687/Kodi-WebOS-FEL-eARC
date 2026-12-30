@@ -57,6 +57,7 @@ jobs:
             libass-dev \
             libcurl4-openssl-dev \
             libssl-dev \
+            libexiv2-dev \
             libfreetype-dev \
             libfribidi-dev \
             libfontconfig-dev \
