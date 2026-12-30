@@ -60,6 +60,10 @@ jobs:
             ca-certificates \
             git \
             libudev-dev \
+            libinput-dev \
+            libmtdev-dev \
+            libevdev-dev \
+            libdbus-1-dev \
             libass-dev \
             libcurl4-openssl-dev \
             libssl-dev \
@@ -92,8 +96,14 @@ jobs:
             libfmt-dev \
             libspdlog-dev \
             nlohmann-json3-dev \
+            liblcms2-dev \
+            libsqlite3-dev \
+            libxml2-dev \
+            libxslt1-dev \
+            libasound2-dev \
+            libpulse-dev \
             zlib1g-dev
-          for pkg in libwaylandpp-dev waylandpp-dev; do
+          for pkg in libwaylandpp-dev waylandpp-dev libcdio-dev libbluray-dev libplist-dev; do
             if apt-cache show "$pkg" >/dev/null 2>&1; then
               sudo apt-get install -y --no-install-recommends "$pkg" || true
             fi
@@ -107,7 +117,7 @@ jobs:
           echo "libtool: ${LIBTOOL_BIN:-missing}"
           echo "meson: $(command -v meson || echo missing)"
           meson --version | sed -n '1p' || true
-          pkg-config --modversion wayland-client++ 2>/dev/null || echo "wayland-client++: brak w pkg-config"
+          pkg-config --modversion libinput 2>/dev/null || echo "libinput: brak w pkg-config"
 
       - name: Prepare source and verify SDK
         run: |
