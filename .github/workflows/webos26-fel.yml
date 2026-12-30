@@ -168,10 +168,13 @@ jobs:
           )
           out = []
           for line in s.splitlines(keepends=True):
-              if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line) and "ENABLE_INTERNAL_FLATBUFFERS" not in line:
-                  line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
-                  if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
-                      line = line.rstrip("\r\n") + flags + "\n"
+              if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
+                  if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\s+--build\b', line):
+                      line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
+                  elif re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line):
+                      line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
+                      if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
+                          line = line.rstrip("\r\n") + flags + "\n"
               out.append(line)
           p.write_text("".join(out))
           PY
