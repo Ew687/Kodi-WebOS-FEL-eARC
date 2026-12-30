@@ -69,7 +69,6 @@ cmd_compile() {
     -G Ninja
     -DCMAKE_BUILD_TYPE=Release
     -DAPP_RENDER_SYSTEM=gles
-    -DCORE_SYSTEM_NAME=webos
     -DENABLE_INTERNAL_FFMPEG=ON
   )
 
