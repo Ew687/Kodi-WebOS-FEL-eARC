@@ -11,6 +11,21 @@ def patch(name, anchor, replacement):
     p.write_text(src.replace(anchor, replacement))
 
 
+def patch_regex_safe(name, pattern, replacement, label):
+    p = root / name
+    src = p.read_text()
+    if "m_felLive->Reset()" in src and label == "flush_video":
+        return
+    new_src, count = re.subn(pattern, replacement, src, count=1, flags=re.M)
+    if count == 1:
+        p.write_text(new_src)
+        return
+    idx = src.find("FlushVideoMessages")
+    snippet = src[max(0, idx - 200):idx + 600] if idx != -1 else src[:600]
+    print(f"[FEL-PROBE-WARN] Nie dopasowano {label} w {name}; kontekst:")
+    print(snippet)
+
+
 def patch_cmake_fel():
     p = root / "CMakeLists.txt"
     src = p.read_text()
@@ -54,7 +69,6 @@ def patch_openvideo_hint_check(cpp_name):
             p.write_text(new_src)
             return
 
-    # Diagnostyka w logu, jeśli w tym commicie warunek ma zupełnie inny kształt
     idx = src.find("OpenVideoStream")
     snippet = src[idx:idx + 1800] if idx != -1 else src[:1800]
     print("[FEL-PROBE-WARN] Nie znaleziono hint check w OpenVideoStream; fragment:")
@@ -88,9 +102,13 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
 
 patch_openvideo_hint_check(cpp)
 
-patch(cpp, "  FlushVideoMessages();\n  if (m_bitstream)", """  FlushVideoMessages();
-  if (m_felLive) m_felLive->Reset();
-  if (m_bitstream)""")
+patch_regex_safe(
+    cpp,
+    r'^([ \t]*)FlushVideoMessages\(\);\s*\n([ \t]*)if \(m_bitstream',
+    r'\1FlushVideoMessages();\n\1if (m_felLive) m_felLive->Reset();\n\2if (m_bitstream',
+    "flush_video",
+)
+
 patch(cpp, "  // we have an input buffer, fill it.\n  if (data && m_bitstream)", """  if (m_felLive && data && packet->iSize > 0)
   {
     auto& f = *m_felLive;
