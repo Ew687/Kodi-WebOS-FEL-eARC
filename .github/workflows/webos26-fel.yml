@@ -146,7 +146,7 @@ jobs:
 
       - name: Compile Kodi .ipk
         env:
-          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLIBTOOL=/usr/bin/libtool"
+          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DLIBTOOL=/usr/bin/libtool"
         run: |
           set -euo pipefail
           set -o pipefail
@@ -163,20 +163,24 @@ jobs:
               " -DENABLE_INTERNAL_TINYXML2=ON"
               " -DENABLE_INTERNAL_SWIG=ON"
               " -DENABLE_TESTING=OFF"
-              " -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
               " -DLIBTOOL=/usr/bin/libtool"
           )
           out = []
           for line in s.splitlines(keepends=True):
               if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
                   if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\s+--build\b', line):
-                      line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
-                  elif re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line):
-                      line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
-                      if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
+                      out.append(line)
+                      continue
+                  if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line):
+                      if re.search(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', line):
+                          line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
+                      else:
                           line = line.rstrip("\r\n") + flags + "\n"
               out.append(line)
-          p.write_text("".join(out))
+          s2 = "".join(out)
+          s2 = s2.replace("-DCORE_PLATFORM_NAME=x11 wayland gbm", '-DCORE_PLATFORM_NAME="x11;wayland;gbm"')
+          s2 = re.sub(r'\s*-D[A-Z0-9_]*PROJECTSOURCE[A-Z0-9_]*=[^\s]*', '', s2)
+          p.write_text(s2)
           PY
           grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
