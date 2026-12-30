@@ -156,6 +156,26 @@ def patch_passthrough_eligibility(cpp_name):
     print(snippet)
 
 
+def patch_audio_hint_publish(cpp_name):
+    p = root / cpp_name
+    src = p.read_text()
+    anchor = "  m_audioHint = audioHint;\n  m_hasAudio = true;"
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, "  m_hasAudio = true;", 1))
+        return
+
+    pattern = r'(?m)^([ \t]*)m_audioHint\s*=\s*audioHint;\s*\n([ \t]*)m_hasAudio\s*=\s*true;\s*$'
+    new_src, count = re.subn(pattern, r'\2m_hasAudio = true;', src, count=1)
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("m_hasAudio = true")
+    snippet = src[max(0, idx - 250):idx + 450] if idx != -1 else src[:450]
+    print("[FEL-PROBE-WARN] Nie dopasowano m_audioHint / m_hasAudio w MediaPipelineWebOS.cpp; kontekst:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -321,7 +341,7 @@ patch_audiobypass_reset(cpp)
 patch_passthrough_eligibility(cpp)
 
 # Publish new hints while the worker is gated, or after it has joined on reload.
-patch(cpp, "  m_audioHint = audioHint;\n  m_hasAudio = true;", "  m_hasAudio = true;")
+patch_audio_hint_publish(cpp)
 for cond in ("bypassed && m_pipeline", "m_webOSVersion >= 6 && !bypassed && !UsesAudioBypass(audioHint)"):
     gate = "    if (" + cond + ")\n    {\n      const CWorkerGate::Lock audioLock(m_audioGate);"
     patch(cpp, gate, gate + "\n      m_audioHint = audioHint;")
