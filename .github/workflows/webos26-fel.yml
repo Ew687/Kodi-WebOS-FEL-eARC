@@ -50,9 +50,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             libtool \
-            libtool-bin \
             autoconf \
             automake \
+            meson \
             ninja-build \
             pkg-config \
             python3 \
@@ -88,9 +88,8 @@ jobs:
           fi
           echo "cmake: $(command -v cmake || echo missing)"
           echo "libtool: ${LIBTOOL_BIN:-missing}"
-          if [ -n "${LIBTOOL_BIN:-}" ]; then
-            "$LIBTOOL_BIN" --version | sed -n '1p' || true
-          fi
+          echo "meson: $(command -v meson || echo missing)"
+          meson --version | sed -n '1p' || true
 
       - name: Prepare source and verify SDK
         run: |
