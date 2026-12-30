@@ -129,6 +129,33 @@ def patch_audiobypass_reset(cpp_name):
     print(snippet)
 
 
+def patch_passthrough_eligibility(cpp_name):
+    p = root / cpp_name
+    src = p.read_text()
+    if "SETTING_AUDIOOUTPUT_PASSTHROUGH" in src:
+        return
+
+    anchor = "  return CAudioBypassWebOS::GetPassthroughType(hint) || CAudioBypassWebOS::GetPCMFormat(hint);"
+    replacement = """  return (CAudioBypassWebOS::GetPassthroughType(hint) &&
+          CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+              CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH)) ||
+         CAudioBypassWebOS::GetPCMFormat(hint);"""
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, replacement, 1))
+        return
+
+    pattern = r'(?s)([ \t]*)return\s+CAudioBypassWebOS::GetPassthroughType\(hint\)\s*\|\|\s*CAudioBypassWebOS::GetPCMFormat\(hint\)\s*;'
+    new_src, count = re.subn(pattern, replacement, src, count=1)
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("GetPassthroughType")
+    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
+    print("[FEL-PROBE-WARN] Nie dopasowano GetPassthroughType w MediaPipelineWebOS.cpp; kontekst:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -291,11 +318,7 @@ void CMediaPipelineWebOS::UpdateAudioBypass()""")
 patch_audiobypass_reset(cpp)
 
 # Respect the global switch in eligibility checks as well as opening the stream.
-patch(cpp, "  return CAudioBypassWebOS::GetPassthroughType(hint) || CAudioBypassWebOS::GetPCMFormat(hint);",
-      """  return (CAudioBypassWebOS::GetPassthroughType(hint) &&
-          CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-              CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH)) ||
-         CAudioBypassWebOS::GetPCMFormat(hint);""")
+patch_passthrough_eligibility(cpp)
 
 # Publish new hints while the worker is gated, or after it has joined on reload.
 patch(cpp, "  m_audioHint = audioHint;\n  m_hasAudio = true;", "  m_hasAudio = true;")
