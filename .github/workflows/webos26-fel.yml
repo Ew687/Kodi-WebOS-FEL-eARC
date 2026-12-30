@@ -185,19 +185,19 @@ jobs:
           PY
           python3 - <<'PY'
           import pathlib, re
-          for root in (pathlib.Path("build-webos26"), pathlib.Path("kodi")):
-              if not root.exists():
-                  continue
-              for f in root.rglob("*"):
-                  if f.is_file() and f.name in ("build.ninja", "CMakeCache.txt") or (f.suffix == ".cmake" and "ffmpeg" in str(f).lower()):
+          kodi_dir = pathlib.Path("kodi")
+          if kodi_dir.exists():
+              for f in kodi_dir.rglob("*"):
+                  if f.is_file() and f.suffix in (".cmake", ".txt", ".sh"):
                       try:
                           txt = f.read_text(errors="ignore")
                       except Exception:
                           continue
-                      if "CORE_PLATFORM_NAME=x11 wayland gbm" in txt or "PROJECTSOURCE" in txt:
-                          txt2 = txt.replace("CORE_PLATFORM_NAME=x11 wayland gbm", 'CORE_PLATFORM_NAME="x11;wayland;gbm"')
-                          txt2 = re.sub(r'\s*-D[A-Z0-9_]*PROJECTSOURCE[A-Z0-9_]*=[^\s]*', '', txt2)
-                          f.write_text(txt2)
+                      if "CORE_PLATFORM_NAME" in txt and "ffmpeg" in str(f).lower():
+                          txt2 = re.sub(r'-DCORE_PLATFORM_NAME=\$\{CORE_PLATFORM_NAME\}', '-DCORE_PLATFORM_NAME="x11;wayland;gbm"', txt)
+                          txt2 = txt2.replace("CORE_PLATFORM_NAME=x11 wayland gbm", 'CORE_PLATFORM_NAME="x11;wayland;gbm"')
+                          if txt2 != txt:
+                              f.write_text(txt2)
           PY
           grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
