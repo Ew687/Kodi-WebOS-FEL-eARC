@@ -178,9 +178,26 @@ jobs:
                           line = line.rstrip("\r\n") + flags + "\n"
               out.append(line)
           s2 = "".join(out)
-          s2 = s2.replace("-DCORE_PLATFORM_NAME=x11 wayland gbm", '-DCORE_PLATFORM_NAME="x11;wayland;gbm"')
+          s2 = re.sub(r'-DCORE_PLATFORM_NAME=[^\s"\']+(?:\s+(?:wayland|gbm|x11))*', '-DCORE_PLATFORM_NAME="x11;wayland;gbm"', s2)
+          s2 = re.sub(r'CORE_PLATFORM_NAME=x11 wayland gbm', 'CORE_PLATFORM_NAME="x11;wayland;gbm"', s2)
           s2 = re.sub(r'\s*-D[A-Z0-9_]*PROJECTSOURCE[A-Z0-9_]*=[^\s]*', '', s2)
           p.write_text(s2)
+          PY
+          python3 - <<'PY'
+          import pathlib, re
+          for root in (pathlib.Path("build-webos26"), pathlib.Path("kodi")):
+              if not root.exists():
+                  continue
+              for f in root.rglob("*"):
+                  if f.is_file() and f.name in ("build.ninja", "CMakeCache.txt") or (f.suffix == ".cmake" and "ffmpeg" in str(f).lower()):
+                      try:
+                          txt = f.read_text(errors="ignore")
+                      except Exception:
+                          continue
+                      if "CORE_PLATFORM_NAME=x11 wayland gbm" in txt or "PROJECTSOURCE" in txt:
+                          txt2 = txt.replace("CORE_PLATFORM_NAME=x11 wayland gbm", 'CORE_PLATFORM_NAME="x11;wayland;gbm"')
+                          txt2 = re.sub(r'\s*-D[A-Z0-9_]*PROJECTSOURCE[A-Z0-9_]*=[^\s]*', '', txt2)
+                          f.write_text(txt2)
           PY
           grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
