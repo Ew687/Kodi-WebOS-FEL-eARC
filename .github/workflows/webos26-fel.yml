@@ -1,0 +1,61 @@
+name: Kodi WebOS 26 FEL + eARC
+
+on:
+  workflow_dispatch:
+    inputs:
+      kodi_sha:
+        description: "Commit SHA w Redgrave961/xbmc"
+        required: true
+        default: "fcb9eae8e1cbda6327230b70a2942eafcaed74f5"
+      version_suffix:
+        description: "Przyrostek wersji IPK (nie nadpisuje v10)"
+        required: true
+        default: "fel26"
+
+permissions:
+  contents: read
+
+jobs:
+  build-webos26-fel:
+    runs-on: ubuntu-latest
+    env:
+      KODI_SHA: ${{ inputs.kodi_sha }}
+      VERSION_SUFFIX: ${{ inputs.version_suffix }}
+      TARGET_WEBOS: "26"
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Verify required FEL files exist in repo
+        run: |
+          set -euo pipefail
+          for f in probe.py FelProbe.inc felshvc.c felshvc.h build.sh package.sh; do
+            test -s "$f" || { echo "BRAK PLIKU: $f"; exit 1; }
+          done
+
+      - name: Setup Kodi sources and FEL patches
+        run: |
+          set -euo pipefail
+          chmod +x build.sh package.sh
+          ./build.sh setup
+
+      - name: Compile Kodi and verify FEL symbols
+        run: |
+          set -euo pipefail
+          ./build.sh compile
+
+      - name: Package webOS 26 IPK
+        run: |
+          set -euo pipefail
+          ./package.sh
+
+      - name: Upload IPK and diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: kodi-webos26-fel-${{ github.run_id }}
+          path: |
+            output/*.ipk
+            output/kodi-fel.patch
+            output/fel-verify.txt
+          if-no-files-found: error
