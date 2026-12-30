@@ -11,6 +11,10 @@ on:
         description: "Przyrostek wersji IPK (nie nadpisuje v10)"
         required: true
         default: "fel26"
+      toolchain_file:
+        description: "Opcjonalna ścieżka do toolchaina *.cmake (np. build/webos-arm.cmake)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -21,6 +25,7 @@ jobs:
     env:
       KODI_SHA: ${{ inputs.kodi_sha }}
       VERSION_SUFFIX: ${{ inputs.version_suffix }}
+      TOOLCHAIN_FILE: ${{ inputs.toolchain_file }}
       TARGET_WEBOS: "26"
 
     steps:
