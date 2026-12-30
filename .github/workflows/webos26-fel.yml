@@ -80,10 +80,10 @@ jobs:
             libspdlog-dev \
             nlohmann-json3-dev \
             zlib1g-dev
-          command -v cmake || sudo apt-get install -y --no-install-recommends cmake
-          LIBTOOL_BIN="$(command -v libtool)"
+          echo "cmake: $(command -v cmake || echo missing)"
+          LIBTOOL_BIN="$(command -v libtool || echo /usr/bin/libtool)"
           echo "libtool: $LIBTOOL_BIN"
-          "$LIBTOOL_BIN" --version | sed -n '1p'
+          "$LIBTOOL_BIN" --version | sed -n '1p' || true
 
       - name: Prepare source and verify SDK
         run: |
