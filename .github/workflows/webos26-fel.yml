@@ -50,6 +50,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             libtool \
+            libtool-bin \
             autoconf \
             automake \
             ninja-build \
@@ -80,10 +81,16 @@ jobs:
             libspdlog-dev \
             nlohmann-json3-dev \
             zlib1g-dev
+          LIBTOOL_BIN="$(command -v libtool || true)"
+          if [ -z "$LIBTOOL_BIN" ] && [ -x /usr/bin/libtoolize ]; then
+            sudo ln -sf /usr/bin/libtoolize /usr/local/bin/libtool
+            LIBTOOL_BIN="/usr/local/bin/libtool"
+          fi
           echo "cmake: $(command -v cmake || echo missing)"
-          LIBTOOL_BIN="$(command -v libtool || echo /usr/bin/libtool)"
-          echo "libtool: $LIBTOOL_BIN"
-          "$LIBTOOL_BIN" --version | sed -n '1p' || true
+          echo "libtool: ${LIBTOOL_BIN:-missing}"
+          if [ -n "${LIBTOOL_BIN:-}" ]; then
+            "$LIBTOOL_BIN" --version | sed -n '1p' || true
+          fi
 
       - name: Prepare source and verify SDK
         run: |
@@ -112,11 +119,12 @@ jobs:
 
       - name: Compile Kodi .ipk
         env:
-          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON"
+          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DLIBTOOL=/usr/bin/libtool"
         run: |
           set -euo pipefail
           set -o pipefail
-          python3 -c 'import re, pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("*.cmake -DENABLE_INTERNAL_FLATBUFFERS=ON", "*.cmake"); s = re.sub(r"(?m)^([ \t]*cmake[ \t]+)(?!.*ENABLE_INTERNAL_FLATBUFFERS)", r"\1-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON ", s, count=1); p.write_text(s)'
+          rm -f build-webos26/CMakeCache.txt
+          python3 -c 'import re, pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("*.cmake -DENABLE_INTERNAL_FLATBUFFERS=ON", "*.cmake"); s = re.sub(r"(?m)^([ \t]*cmake[ \t]+)(?!.*ENABLE_INTERNAL_FLATBUFFERS)", r"\1-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DLIBTOOL=/usr/bin/libtool ", s, count=1); p.write_text(s)'
           bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"
 
       - name: Upload .ipk artifact
