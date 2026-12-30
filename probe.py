@@ -225,13 +225,6 @@ def patch_sync_truehd_check(ac_name):
         p.write_text(src.replace(anchor, replacement, 1))
         return
 
-    pattern = r'(?m)^([ \t]*)Sync\(\);\s*\n([ \t]*)if\s*\([^\n]*started[^\n]*\)'
-    new_src, count = re.subn(
-        pattern,
-        r'\1Sync();\n\1CheckTrueHDStartup();\n\2if (\g<0>'.replace(r'\g<0>', ''),
-        src,
-        count=1,
-    )
     pattern2 = r'(?m)^([ \t]*)Sync\(\);\s*\n([ \t]*)(if\s*\([^\n]*started[^\n]*\))'
     new_src, count = re.subn(pattern2, r'\1Sync();\n\1CheckTrueHDStartup();\n\2\3', src, count=1)
     if count == 1:
@@ -241,6 +234,49 @@ def patch_sync_truehd_check(ac_name):
     idx = src.find("Sync();")
     snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
     print("[FEL-PROBE-WARN] Nie dopasowano Sync() + started w AudioBypassWebOS.cpp; kontekst:")
+    print(snippet)
+
+
+def patch_parser_reset(ac_name):
+    p = root / ac_name
+    src = p.read_text()
+    if "m_waitingForMAT.reset();" in src:
+        return
+
+    anchor = "  if (m_parser)\n    m_parser->Reset();"
+    replacement = """  m_waitingForMAT.reset();
+  m_inputs = m_framesReady = 0;
+  if (m_refreshPending && !m_pipeline && m_parser && m_parserInfo &&
+      m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
+  {
+    auto fresh = std::make_unique<CDVDAudioCodecPassthrough>(*m_parserInfo, m_format.m_streamInfo.m_type);
+    CDVDStreamInfo hints;
+    CDVDCodecOptions options;
+    if (fresh->Open(hints, options))
+    {
+      m_parser = std::move(fresh);
+      CLog::Log(LOGINFO, "[EARC-DIAG] v9 fresh TrueHD parser on resync");
+    }
+    else
+      m_parser->Reset();
+  }
+  else if (m_parser)
+    m_parser->Reset();
+  m_refreshPending = false;
+  m_reports = 0;"""
+    if src.count(anchor) == 1:
+        p.write_text(src.replace(anchor, replacement, 1))
+        return
+
+    pattern = r'(?m)^([ \t]*)if\s*\(m_parser\)\s*(?:\n[ \t]*m_parser->Reset\(\);|\s*\{\s*m_parser->Reset\(\);\s*\})'
+    new_src, count = re.subn(pattern, replacement, src, count=1)
+    if count == 1:
+        p.write_text(new_src)
+        return
+
+    idx = src.find("m_parser->Reset")
+    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
+    print("[FEL-PROBE-WARN] Nie dopasowano m_parser->Reset w AudioBypassWebOS.cpp; kontekst:")
     print(snippet)
 
 
@@ -525,26 +561,7 @@ patch(ac, "  if (!playing)\n    m_fullSince.reset();", """  if (!playing)
     m_fullSince.reset();
     m_waitingForMAT.reset();
   }""")
-patch(ac, "  if (m_parser)\n    m_parser->Reset();", """  m_waitingForMAT.reset();
-  m_inputs = m_framesReady = 0;
-  if (m_refreshPending && !m_pipeline && m_parser && m_parserInfo &&
-      m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
-  {
-    auto fresh = std::make_unique<CDVDAudioCodecPassthrough>(*m_parserInfo, m_format.m_streamInfo.m_type);
-    CDVDStreamInfo hints;
-    CDVDCodecOptions options;
-    if (fresh->Open(hints, options))
-    {
-      m_parser = std::move(fresh);
-      CLog::Log(LOGINFO, "[EARC-DIAG] v9 fresh TrueHD parser on resync");
-    }
-    else
-      m_parser->Reset();
-  }
-  else if (m_parser)
-    m_parser->Reset();
-  m_refreshPending = false;
-  m_reports = 0;""")
+patch_parser_reset(ac)
 patch(ac, "  DVDAudioFrame frame;", """  if (!m_pipeline && m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
   {
     ++m_inputs;
