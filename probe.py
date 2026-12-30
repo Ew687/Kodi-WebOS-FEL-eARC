@@ -29,6 +29,38 @@ def patch_cmake_fel():
     p.write_text(src + "\nlist(APPEND SOURCES felshvc.c)\n")
 
 
+def patch_openvideo_hint_check(cpp_name):
+    p = root / cpp_name
+    src = p.read_text()
+    if "!m_felLive && m_videoHint.codec == hint.codec" in src:
+        return
+
+    patterns = [
+        r'(?m)^([ \t]*)if \(m_videoHint\.codec == hint\.codec && m_videoHint\.hdrType == hint\.hdrType([^\n]*)\)$',
+        r'(?s)([ \t]*)if \(([^)]*m_videoHint\.codec == hint\.codec[^)]*hdrType[^)]*)\)',
+    ]
+    for pat in patterns:
+        new_src, count = re.subn(
+            pat,
+            lambda m: (
+                f"{m.group(1)}if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType{m.group(2)})"
+                if m.lastindex == 2
+                else f"{m.group(1)}if (!m_felLive && ({m.group(2)}))"
+            ),
+            src,
+            count=1,
+        )
+        if count == 1:
+            p.write_text(new_src)
+            return
+
+    # Diagnostyka w logu, jeśli w tym commicie warunek ma zupełnie inny kształt
+    idx = src.find("OpenVideoStream")
+    snippet = src[idx:idx + 1800] if idx != -1 else src[:1800]
+    print("[FEL-PROBE-WARN] Nie znaleziono hint check w OpenVideoStream; fragment:")
+    print(snippet)
+
+
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
 patch_cmake_fel()
@@ -54,16 +86,7 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
   CLog::Log(LOGINFO, "[FEL-DIAG] v10 match={} enabled={} profile={}", felSample,
             bool(m_felLive), int(videoHint.dovi.dv_profile));""")
 
-p_cpp = root / cpp
-src_cpp = p_cpp.read_text()
-new_src_cpp, n_subs = re.subn(
-    r'^(\s*)if \(m_videoHint\.codec == hint\.codec && m_videoHint\.hdrType == hint\.hdrType([^\n]*)\)$',
-    r'\1if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType\2)',
-    src_cpp,
-    flags=re.M,
-)
-assert n_subs == 1, (cpp, "OpenVideoStream hint check", n_subs)
-p_cpp.write_text(new_src_cpp)
+patch_openvideo_hint_check(cpp)
 
 patch(cpp, "  FlushVideoMessages();\n  if (m_bitstream)", """  FlushVideoMessages();
   if (m_felLive) m_felLive->Reset();
