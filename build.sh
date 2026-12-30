@@ -4,10 +4,29 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KODI_DIR="${ROOT_DIR}/kodi"
 OUT_DIR="${ROOT_DIR}/output"
+BUILD_DIR="${ROOT_DIR}/build-webos26"
 KODI_REPO="https://github.com/Redgrave961/xbmc.git"
 KODI_SHA="${KODI_SHA:-fcb9eae8e1cbda6327230b70a2942eafcaed74f5}"
 
 mkdir -p "${OUT_DIR}"
+
+find_toolchain() {
+  if [ -n "${TOOLCHAIN_FILE:-}" ] && [ -f "${TOOLCHAIN_FILE}" ]; then
+    echo "${TOOLCHAIN_FILE}"
+    return 0
+  fi
+
+  if [ -d "${ROOT_DIR}/build" ]; then
+    local candidate
+    candidate="$(find "${ROOT_DIR}/build" -maxdepth 3 -type f -name '*toolchain*.cmake' -print -quit || true)"
+    if [ -n "${candidate}" ]; then
+      echo "${candidate}"
+      return 0
+    fi
+  fi
+
+  echo ""
+}
 
 cmd_setup() {
   rm -rf "${KODI_DIR}"
@@ -41,8 +60,27 @@ cmd_setup() {
 }
 
 cmd_compile() {
-  BUILD_DIR="${ROOT_DIR}/build-webos26"
-  cmake -S "${KODI_DIR}" -B "${BUILD_DIR}" -G Ninja
+  local toolchain
+  toolchain="$(find_toolchain)"
+
+  CMAKE_ARGS=(
+    -S "${KODI_DIR}"
+    -B "${BUILD_DIR}"
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=Release
+    -DAPP_RENDER_SYSTEM=gles
+    -DCORE_SYSTEM_NAME=webos
+    -DENABLE_INTERNAL_FFMPEG=ON
+  )
+
+  if [ -n "${toolchain}" ]; then
+    echo "Using TOOLCHAIN_FILE=${toolchain}"
+    CMAKE_ARGS+=("-DCMAKE_TOOLCHAIN_FILE=${toolchain}")
+  else
+    echo "UWAGA: Nie znaleziono pliku toolchaina *.cmake (sprawdź katalog build/ oraz SDK webOS)."
+  fi
+
+  cmake "${CMAKE_ARGS[@]}"
   cmake --build "${BUILD_DIR}" --parallel
 
   FEL_OBJ="$(find "${BUILD_DIR}" -name 'felshvc.c.o' -print -quit || true)"
