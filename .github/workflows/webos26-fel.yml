@@ -156,12 +156,13 @@ jobs:
             :
           else
             rc=$?
-            echo "=== KONTEKST PRZED FAILED ==="
-            grep -n -C 15 "FAILED:" "$RUNNER_TEMP/compile.log" | tail -n 120 || true
-            echo "=== OSTATNIE 60 LINII compile.log ==="
-            tail -n 60 "$RUNNER_TEMP/compile.log"
-            echo "=== FFBUILD CONFIG.LOG (JEZELI JEST) ==="
-            find build-webos26 -path "*/ffbuild/config.log" -exec tail -n 40 {} + 2>/dev/null || true
+            echo "=== STAMP / ERR LOGS ==="
+            find build-webos26 -name "*err*.log" -o -name "*out*.log" 2>/dev/null | sort | tail -n 30 | while read -r f; do
+              echo "--- $f ---"
+              tail -n 35 "$f"
+            done
+            echo "=== BLEDY W compile.log ==="
+            grep -nE "FAILED:|error:|fatal error:|CMake Error|make\[[0-9]+\]: \*\*\*" "$RUNNER_TEMP/compile.log" | tail -n 60 || true
             exit "$rc"
           fi
 
