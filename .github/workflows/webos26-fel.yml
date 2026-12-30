@@ -78,6 +78,8 @@ jobs:
             libspdlog-dev \
             nlohmann-json3-dev \
             zlib1g-dev
+          which libtool
+          libtool --version | head -n 1
 
       - name: Prepare source and verify SDK
         run: |
