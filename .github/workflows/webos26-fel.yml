@@ -146,23 +146,24 @@ jobs:
 
       - name: Compile Kodi .ipk
         env:
-          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DLIBTOOL=/usr/bin/libtool"
+          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLIBTOOL=/usr/bin/libtool"
         run: |
           set -euo pipefail
           set -o pipefail
-          rm -f build-webos26/CMakeCache.txt
-          python3 -c 'import re, pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("*.cmake -DENABLE_INTERNAL_FLATBUFFERS=ON", "*.cmake"); s = re.sub(r"(?m)^([ \t]*cmake[ \t]+)(?!.*ENABLE_INTERNAL_FLATBUFFERS)", r"\1-DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DLIBTOOL=/usr/bin/libtool ", s, count=1); p.write_text(s)'
+          rm -rf build-webos26/build/build-ffmpeg/src/build-ffmpeg-build build-webos26/CMakeCache.txt
+          git checkout -- build.sh 2>/dev/null || true
+          python3 -c 'import pathlib; p = pathlib.Path("build.sh"); s = p.read_text(); s = s.replace("cmake ", "cmake -DENABLE_INTERNAL_FLATBUFFERS=ON -DENABLE_INTERNAL_FSTRCMP=ON -DENABLE_INTERNAL_TAGLIB=ON -DENABLE_INTERNAL_TINYXML2=ON -DENABLE_INTERNAL_SWIG=ON -DENABLE_TESTING=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLIBTOOL=/usr/bin/libtool ", 1); p.write_text(s)'
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
             :
           else
             rc=$?
             echo "=== FFMPEG STAMP LOGS ==="
-            find build-webos26/build/build-ffmpeg -type f \( -name "*configure*" -o -name "config.log" \) 2>/dev/null | sort | while read -r f; do
+            find build-webos26/build/build-ffmpeg -type f \( -name "*configure*" -o -name "config.log" -o -name "CMakeError.log" \) 2>/dev/null | sort | while read -r f; do
               echo "--- $f ---"
               tail -n 60 "$f"
             done
-            echo "=== KONTEKST WOKOL build-ffmpeg-configure ==="
-            grep -n -C 25 "build-ffmpeg-configure" "$RUNNER_TEMP/compile.log" | tail -n 100 || true
+            echo "=== KONTEKST WOKOL FAILED ==="
+            grep -n -C 20 "FAILED:" "$RUNNER_TEMP/compile.log" | tail -n 80 || true
             exit "$rc"
           fi
 
