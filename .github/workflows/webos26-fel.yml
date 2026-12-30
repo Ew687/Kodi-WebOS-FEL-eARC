@@ -184,48 +184,28 @@ jobs:
           p.write_text(s2)
           PY
           python3 - <<'PY'
-          import pathlib
+          import pathlib, re
+          def patch_file(path: pathlib.Path) -> None:
+              try:
+                  txt = path.read_text(errors="ignore")
+              except Exception:
+                  return
+              txt2 = txt
+              if "CORE_PLATFORM_NAME" in txt2:
+                  txt2 = re.sub(r'"?-DCORE_PLATFORM_NAME=x11 wayland gbm"?', '"-DCORE_PLATFORM_NAME=x11;wayland;gbm"', txt2)
+                  txt2 = txt2.replace("CORE_PLATFORM_NAME=x11 wayland gbm", 'CORE_PLATFORM_NAME="x11;wayland;gbm"')
+                  txt2 = re.sub(r'(-DCORE_PLATFORM_NAME=x11)\s+wayland\s+gbm(?=\s+-DCPU=)', r'\1;wayland;gbm', txt2)
+              if "build-ffmpeg/src/build-ffmpeg-build/wayland" in txt2 or "build-ffmpeg/src/build-ffmpeg-build/gbm" in txt2:
+                  txt2 = re.sub(r'\s*[^\s"]*build-ffmpeg/src/build-ffmpeg-build/(?:wayland|gbm)', '', txt2)
+              if txt2 != txt:
+                  path.write_text(txt2)
           for root in (pathlib.Path("build.sh"), pathlib.Path("kodi"), pathlib.Path("build-webos26")):
               if not root.exists():
                   continue
               files = [root] if root.is_file() else list(root.rglob("*"))
               for f in files:
-                  if not f.is_file() or f.stat().st_size > 2_000_000:
-                      continue
-                  try:
-                      txt = f.read_text(errors="ignore")
-                  except Exception:
-                      continue
-                  if "CORE_PLATFORM_NAME" in txt:
-                      txt2 = txt.replace(
-                          "-DCORE_PLATFORM_NAME=x11 wayland gbm",
-                          '"-DCORE_PLATFORM_NAME=x11;wayland;gbm"',
-                      ).replace(
-                          "CORE_PLATFORM_NAME=x11 wayland gbm",
-                          'CORE_PLATFORM_NAME="x11;wayland;gbm"',
-                      )
-                      if txt2 != txt:
-                          f.write_text(txt2)
-          PY
-          python3 - <<'PY'
-          import pathlib, re
-          p = pathlib.Path("build-webos26/build.ninja")
-          if p.exists():
-              txt = p.read_text(errors="ignore")
-              txt2 = re.sub(
-                  r'(-DCORE_PLATFORM_NAME=x11)\s+wayland\s+gbm(?=\s+-DCPU=)',
-                  r'\1;wayland;gbm',
-                  txt,
-              )
-              txt2 = txt2.replace(
-                  'build-webos26/build/build-ffmpeg/src/build-ffmpeg-build/wayland',
-                  '',
-              ).replace(
-                  'build-webos26/build/build-ffmpeg/src/build-ffmpeg-build/gbm',
-                  '',
-              )
-              if txt2 != txt:
-                  p.write_text(txt2)
+                  if f.is_file() and f.stat().st_size <= 8_000_000:
+                      patch_file(f)
           PY
           grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
           if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
