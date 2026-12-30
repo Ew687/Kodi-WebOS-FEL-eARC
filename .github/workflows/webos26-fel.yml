@@ -58,6 +58,8 @@ jobs:
             libcurl4-openssl-dev \
             libssl-dev \
             libexiv2-dev \
+            libflatbuffers-dev \
+            flatbuffers-compiler \
             libfreetype-dev \
             libfribidi-dev \
             libfontconfig-dev \
@@ -100,9 +102,21 @@ jobs:
           fi
 
       - name: Compile Kodi .ipk
+        env:
+          CMAKE_ARGS: "-DENABLE_INTERNAL_FLATBUFFERS=ON"
         run: |
           set -euo pipefail
           set -o pipefail
+          if grep -q 'cmake ' build.sh && ! grep -q 'ENABLE_INTERNAL_FLATBUFFERS' build.sh; then
+            python3 - <<'PY'
+from pathlib import Path
+p = Path("build.sh")
+src = p.read_text()
+if "cmake " in src and "ENABLE_INTERNAL_FLATBUFFERS" not in src:
+    src = src.replace("cmake ", "cmake -DENABLE_INTERNAL_FLATBUFFERS=ON ", 1)
+    p.write_text(src)
+PY
+          fi
           bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"
 
       - name: Upload .ipk artifact
