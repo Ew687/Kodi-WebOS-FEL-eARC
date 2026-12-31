@@ -79,8 +79,8 @@ jobs:
           from pathlib import Path
           p = Path("kodi/tools/webOS/verify-symbols.sh")
           s = p.read_text()
-          old = 'echo "${lib_syms}" \vert{} grep -q "${sym}"'
-          new = 'printf "%s\\n" "${lib_syms}" \vert{} grep -F -x -- "${sym}" >/dev/null'
+          old = 'echo "${lib_syms}" | grep -q "${sym}"'
+          new = 'printf "%s\\n" "${lib_syms}" | grep -F -x -- "${sym}" >/dev/null'
           assert s.count(old) == 1, "Unexpected upstream verifier"
           p.write_text(s.replace(old, new))
           PY
@@ -105,7 +105,7 @@ jobs:
             return fn ? fn(codec, &width, &height, &framerate) : false;""" + s[end:]
           p.write_text("#include <dlfcn.h>\n" + s)
           PY
-          bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log" | awk '/^\[*[0-9]+\%\]/ && $0 !~ /Built target/ {if (match($0, /[0-9]+%/)) {p=substr($0,RSTART,RLENGTH)+0; if (p>last) {print; fflush(); last=p}}}' || {
+          bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log" | awk '/^\[ *[0-9]+%\]/ && $0 !~ /Built target/ {if (match($0, /[0-9]+%/)) {p=substr($0,RSTART,RLENGTH)+0; if (p>last) {print; fflush(); last=p}}}' || {
             grep -Ei 'fatal error|error:|CMake Error|undefined reference|Missing symbol:|Missing library:|No space left|Killed' "$RUNNER_TEMP/compile.log" | tail -n 30 || true
             tail -n 100 "$RUNNER_TEMP/compile.log"
             exit 1
@@ -172,3 +172,23 @@ jobs:
     needs: ipk
     runs-on: ubuntu-24.04
     permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Kodi-FEL-webOS26-v11
+          path: checked
+      - name: Publish verified experimental IPK
+        working-directory: checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pkg=org.zakugif.kodi.felprobe26_22.90.712_arm.ipk
+          test -s "$pkg"
+          sha256sum "$pkg" | cmp - SHA256SUMS
+          gh release create v11-webos26-poc "$pkg" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Kodi FEL + eARC v11 | webOS 26 experimental" \
+            --notes "Unofficial, untested on webOS 26. Separate application ID. Experimental decoder detection for single-track Profile 7 FEL MKV. TrueHD requires compatible eARC hardware and Pass Through. No root required. Stop playback on corruption or hangs. See the tagged README for setup, credits and limitations. No support or log submissions, please."
