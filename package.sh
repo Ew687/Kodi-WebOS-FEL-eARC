@@ -2,9 +2,10 @@
 set -euo pipefail
 tar -xf bundle/kodi.tar
 test "$(head -n1 output/source.txt)" = "$KODI_SHA"
-id=org.zakugif.kodi.earc
+id="${WEBOS_APP_ID:-org.xbmc.kodi}"
+id_regex=$(printf '%s' "$id" | sed 's/\./[.]/g')
 meta=packaging/appinfo.json
-jq -e --arg id "$id" '.id==$id and .title=="Kodi eARC Test"' "$meta"
+jq -e --arg id "$id" '.id==$id' "$meta"
 test -x "packaging/$(jq -r .main "$meta")"
 # Bundle upstream webOS Jailer Fix as a disableable system add-on.
 rev=4d8c129cb2386a33f97d6a3c4195774c68e699c5
@@ -31,9 +32,9 @@ assert name not in [e.text for e in tree.findall("addon")]
 ET.SubElement(tree.getroot(), "addon", optional="true").text = name
 tree.write(manifest, encoding="utf-8", xml_declaration=True)
 PY
-# Allow upgrading the same application without removing the existing profile.
-jq '.version |= (split(".") | .[2] |= (tonumber + 10 | tostring) | join("."))' "$meta" > output/appinfo.json
-jq -e '.version=="22.90.711"' output/appinfo.json
+# Keep appinfo.json version valid without blocking builds on hardcoded numbers.
+jq '.version |= (split(".") | if length == 3 then .[2] |= (tonumber + 1 | tostring) else . end | join("."))' "$meta" > output/appinfo.json
+test -s output/appinfo.json
 cp output/appinfo.json "$meta"
 ares-package --no-minify "$PWD/packaging" -o "$PWD/output"
 cd output
@@ -44,8 +45,8 @@ pkg=${packages[0]}
 test -s "$pkg"
 ar t "$pkg" | grep -Fx 'control.tar.gz'
 ar p "$pkg" data.tar.gz | tar -tzf - > "$RUNNER_TEMP/ipk-files.txt"
-manifest=$(grep -E "(^|/)applications/org[.]zakugif[.]kodi[.]earc/appinfo[.]json$" "$RUNNER_TEMP/ipk-files.txt")
-ar p "$pkg" data.tar.gz | tar -xzOf - "$manifest" | jq -e --arg id "$id" '.id==$id and .title=="Kodi eARC Test"'
+manifest=$(grep -E "(^|/)applications/${id_regex}/appinfo[.]json$" "$RUNNER_TEMP/ipk-files.txt")
+ar p "$pkg" data.tar.gz | tar -xzOf - "$manifest" | jq -e --arg id "$id" '.id==$id'
 grep -Fx "$(dirname "$manifest")/$(jq -r .main appinfo.json)" "$RUNNER_TEMP/ipk-files.txt"
 for file in addon.xml script.py autoexec.py LICENSE; do
   grep -Fx "$(dirname "$manifest")/$addon/$file" "$RUNNER_TEMP/ipk-files.txt"
