@@ -79,7 +79,7 @@ jobs:
           if grep -qE '^\s*depends\s*\)' build.sh; then
             bash build.sh depends 2>&1 | tee "$RUNNER_TEMP/depends.log" | awk '/^make\[1\]: Entering|^Dependencies built|^Filesystem|^\/dev\// {print; fflush()}'
           else
-            echo "build.sh obsługuje tylko {setup|compile} — pomijam etap depends"
+            echo "build.sh obsluguje tylko {setup|compile} - pomijam etap depends"
           fi
 
       - uses: actions/cache/save@v6
