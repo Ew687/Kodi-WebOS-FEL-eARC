@@ -1,288 +1,13 @@
 from pathlib import Path
-import re
-
 root = Path("kodi/xbmc/cores/VideoPlayer")
-
-
 def patch(name, anchor, replacement):
     p = root / name
     src = p.read_text()
     assert src.count(anchor) == 1, (name, anchor)
     p.write_text(src.replace(anchor, replacement))
-
-
-def patch_regex_safe(name, pattern, replacement, label):
-    p = root / name
-    src = p.read_text()
-    if "m_felLive->Reset()" in src and label == "flush_video":
-        return
-    new_src, count = re.subn(pattern, replacement, src, count=1, flags=re.M)
-    if count == 1:
-        p.write_text(new_src)
-        return
-    idx = src.find("FlushVideoMessages")
-    snippet = src[max(0, idx - 200):idx + 600] if idx != -1 else src[:600]
-    print(f"[FEL-PROBE-WARN] Nie dopasowano {label} w {name}; kontekst:")
-    print(snippet)
-
-
-def patch_cmake_fel():
-    p = root / "CMakeLists.txt"
-    src = p.read_text()
-    if "felshvc.c" in src:
-        return
-
-    anchor = "list(APPEND SOURCES AudioBypassWebOS.cpp"
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, "list(APPEND SOURCES felshvc.c AudioBypassWebOS.cpp", 1))
-        return
-
-    if "AudioBypassWebOS.cpp" in src:
-        p.write_text(src.replace("AudioBypassWebOS.cpp", "felshvc.c\n                    AudioBypassWebOS.cpp", 1))
-        return
-
-    p.write_text(src + "\nlist(APPEND SOURCES felshvc.c)\n")
-
-
-def patch_openvideo_hint_check(cpp_name):
-    p = root / cpp_name
-    src = p.read_text()
-    if "!m_felLive && m_videoHint.codec == hint.codec" in src:
-        return
-
-    patterns = [
-        r'(?m)^([ \t]*)if \(m_videoHint\.codec == hint\.codec && m_videoHint\.hdrType == hint\.hdrType([^\n]*)\)$',
-        r'(?s)([ \t]*)if \(([^)]*m_videoHint\.codec == hint\.codec[^)]*hdrType[^)]*)\)',
-    ]
-    for pat in patterns:
-        new_src, count = re.subn(
-            pat,
-            lambda m: (
-                f"{m.group(1)}if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType{m.group(2)})"
-                if m.lastindex == 2
-                else f"{m.group(1)}if (!m_felLive && ({m.group(2)}))"
-            ),
-            src,
-            count=1,
-        )
-        if count == 1:
-            p.write_text(new_src)
-            return
-
-    idx = src.find("OpenVideoStream")
-    snippet = src[idx:idx + 1800] if idx != -1 else src[:1800]
-    print("[FEL-PROBE-WARN] Nie znaleziono hint check w OpenVideoStream; fragment:")
-    print(snippet)
-
-
-def patch_videoplayer_cantempo():
-    p = root / "VideoPlayerWebOS.cpp"
-    src = p.read_text()
-    anchor = "  return m_mediaPipelineWebOS || CVideoPlayer::CanTempo();"
-    replacement = """  if (m_mediaPipelineWebOS)
-    return !m_mediaPipelineWebOS->HasAudioBypass();
-  return CVideoPlayer::CanTempo();"""
-    if "HasAudioBypass()" in src:
-        return
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, replacement, 1))
-        return
-
-    pattern = r'(?m)^([ \t]*)return\s+m_mediaPipelineWebOS\s*\|\|\s*CVideoPlayer::CanTempo\(\);\s*$'
-    new_src, count = re.subn(pattern, replacement, src, count=1)
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("CanTempo")
-    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
-    print("[FEL-PROBE-WARN] Nie dopasowano CanTempo w VideoPlayerWebOS.cpp; kontekst:")
-    print(snippet)
-
-
-def patch_audiobypass_reset(cpp_name):
-    p = root / cpp_name
-    src = p.read_text()
-    if "m_audioBypass = nullptr;\n  m_bypassActive.store(false);" in src:
-        return
-
-    anchor = "  m_audioBypass = nullptr;\n\n  if (!m_mediaAPIs->Unload())"
-    replacement = "  m_audioBypass = nullptr;\n  m_bypassActive.store(false);\n\n  if (!m_mediaAPIs->Unload())"
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, replacement, 1))
-        return
-
-    pattern = r'(?m)^([ \t]*)m_audioBypass\s*=\s*nullptr;\s*\n((?:[ \t]*\n)*)([ \t]*)if\s*\(!m_mediaAPIs->Unload\(\)\)'
-    new_src, count = re.subn(
-        pattern,
-        r'\1m_audioBypass = nullptr;\n\1m_bypassActive.store(false);\n\2\3if (!m_mediaAPIs->Unload())',
-        src,
-        count=1,
-    )
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("m_audioBypass = nullptr")
-    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
-    print("[FEL-PROBE-WARN] Nie dopasowano m_audioBypass = nullptr w MediaPipelineWebOS.cpp; kontekst:")
-    print(snippet)
-
-
-def patch_passthrough_eligibility(cpp_name):
-    p = root / cpp_name
-    src = p.read_text()
-    if "SETTING_AUDIOOUTPUT_PASSTHROUGH" in src:
-        return
-
-    anchor = "  return CAudioBypassWebOS::GetPassthroughType(hint) || CAudioBypassWebOS::GetPCMFormat(hint);"
-    replacement = """  return (CAudioBypassWebOS::GetPassthroughType(hint) &&
-          CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-              CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH)) ||
-         CAudioBypassWebOS::GetPCMFormat(hint);"""
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, replacement, 1))
-        return
-
-    pattern = r'(?s)([ \t]*)return\s+CAudioBypassWebOS::GetPassthroughType\(hint\)\s*\|\|\s*CAudioBypassWebOS::GetPCMFormat\(hint\)\s*;'
-    new_src, count = re.subn(pattern, replacement, src, count=1)
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("GetPassthroughType")
-    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
-    print("[FEL-PROBE-WARN] Nie dopasowano GetPassthroughType w MediaPipelineWebOS.cpp; kontekst:")
-    print(snippet)
-
-
-def patch_audio_hint_publish(cpp_name):
-    p = root / cpp_name
-    src = p.read_text()
-    anchor = "  m_audioHint = audioHint;\n  m_hasAudio = true;"
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, "  m_hasAudio = true;", 1))
-        return
-
-    pattern = r'(?m)^([ \t]*)m_audioHint\s*=\s*audioHint;\s*\n([ \t]*)m_hasAudio\s*=\s*true;\s*$'
-    new_src, count = re.subn(pattern, r'\2m_hasAudio = true;', src, count=1)
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("m_hasAudio = true")
-    snippet = src[max(0, idx - 250):idx + 450] if idx != -1 else src[:450]
-    print("[FEL-PROBE-WARN] Nie dopasowano m_audioHint / m_hasAudio w MediaPipelineWebOS.cpp; kontekst:")
-    print(snippet)
-
-
-def patch_audio_buffers_atomic(ah_name):
-    p = root / ah_name
-    src = p.read_text()
-    if "std::atomic<unsigned int> m_buffers" in src:
-        return
-
-    anchor = "  unsigned int m_buffers{0};"
-    extra = """  void CheckTrueHDStartup();
-  std::optional<std::chrono::steady_clock::time_point> m_fullSince;
-  std::optional<std::chrono::steady_clock::time_point> m_nextCheck;
-  unsigned int m_lastCount{0};
-  unsigned int m_reports{0};
-  bool m_retried{false};
-  bool m_progressed{false};
-  bool m_flowWarned{false};"""
-    replacement = "  std::atomic<unsigned int> m_buffers{0};\n" + extra
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, replacement, 1))
-        return
-
-    pattern = r'(?m)^([ \t]*)(?:std::atomic<[^>]+>|unsigned int|uint32_t)\s+m_buffers(?:\{[^}]*\}|\s*=\s*[^;]+)?;\s*$'
-    new_src, count = re.subn(
-        pattern,
-        r'\1std::atomic<unsigned int> m_buffers{0};\n' + extra,
-        src,
-        count=1,
-    )
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("m_buffers")
-    snippet = src[max(0, idx - 250):idx + 450] if idx != -1 else src[:450]
-    print("[FEL-PROBE-WARN] Nie dopasowano m_buffers w AudioBypassWebOS.h; kontekst:")
-    print(snippet)
-
-
-def patch_sync_truehd_check(ac_name):
-    p = root / ac_name
-    src = p.read_text()
-    if "CheckTrueHDStartup();" in src:
-        return
-
-    anchor = "  Sync();\n  if (m_pipeline && started"
-    replacement = "  Sync();\n  CheckTrueHDStartup();\n  if (m_pipeline && started"
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, replacement, 1))
-        return
-
-    pattern2 = r'(?m)^([ \t]*)Sync\(\);\s*\n([ \t]*)(if\s*\([^\n]*started[^\n]*\))'
-    new_src, count = re.subn(pattern2, r'\1Sync();\n\1CheckTrueHDStartup();\n\2\3', src, count=1)
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("Sync();")
-    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
-    print("[FEL-PROBE-WARN] Nie dopasowano Sync() + started w AudioBypassWebOS.cpp; kontekst:")
-    print(snippet)
-
-
-def patch_parser_reset(ac_name):
-    p = root / ac_name
-    src = p.read_text()
-    if "m_waitingForMAT.reset();" in src:
-        return
-
-    anchor = "  if (m_parser)\n    m_parser->Reset();"
-    replacement = """  m_waitingForMAT.reset();
-  m_inputs = m_framesReady = 0;
-  if (m_refreshPending && !m_pipeline && m_parser && m_parserInfo &&
-      m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
-  {
-    auto fresh = std::make_unique<CDVDAudioCodecPassthrough>(*m_parserInfo, m_format.m_streamInfo.m_type);
-    CDVDStreamInfo hints;
-    CDVDCodecOptions options;
-    if (fresh->Open(hints, options))
-    {
-      m_parser = std::move(fresh);
-      CLog::Log(LOGINFO, "[EARC-DIAG] v9 fresh TrueHD parser on resync");
-    }
-    else
-      m_parser->Reset();
-  }
-  else if (m_parser)
-    m_parser->Reset();
-  m_refreshPending = false;
-  m_reports = 0;"""
-    if src.count(anchor) == 1:
-        p.write_text(src.replace(anchor, replacement, 1))
-        return
-
-    pattern = r'(?m)^([ \t]*)if\s*\(m_parser\)\s*(?:\n[ \t]*m_parser->Reset\(\);|\s*\{\s*m_parser->Reset\(\);\s*\})'
-    new_src, count = re.subn(pattern, replacement, src, count=1)
-    if count == 1:
-        p.write_text(new_src)
-        return
-
-    idx = src.find("m_parser->Reset")
-    snippet = src[max(0, idx - 200):idx + 500] if idx != -1 else src[:500]
-    print("[FEL-PROBE-WARN] Nie dopasowano m_parser->Reset w AudioBypassWebOS.cpp; kontekst:")
-    print(snippet)
-
-
 cpp = "MediaPipelineWebOS.cpp"
 h = "MediaPipelineWebOS.h"
-patch_cmake_fel()
+patch("CMakeLists.txt", "list(APPEND SOURCES AudioBypassWebOS.cpp", "list(APPEND SOURCES felshvc.c AudioBypassWebOS.cpp")
 patch(h, "class CBitstreamConverter;", "struct FelLive;\nclass CBitstreamConverter;")
 patch(h, "  CDVDStreamInfo m_videoHint;", "  std::unique_ptr<FelLive> m_felLive;\n  CDVDStreamInfo m_videoHint;")
 patch(cpp, '#include "AudioBypassWebOS.h"', '#include "AudioBypassWebOS.h"\n#include "FelProbe.inc"')
@@ -304,16 +29,10 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
   }
   CLog::Log(LOGINFO, "[FEL-DIAG] v10 match={} enabled={} profile={}", felSample,
             bool(m_felLive), int(videoHint.dovi.dv_profile));""")
-
-patch_openvideo_hint_check(cpp)
-
-patch_regex_safe(
-    cpp,
-    r'^([ \t]*)FlushVideoMessages\(\);\s*\n([ \t]*)if \(m_bitstream',
-    r'\1FlushVideoMessages();\n\1if (m_felLive) m_felLive->Reset();\n\2if (m_bitstream',
-    "flush_video",
-)
-
+patch(cpp, "    if (m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)", "    if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)")
+patch(cpp, "  FlushVideoMessages();\n  if (m_bitstream)", """  FlushVideoMessages();
+  if (m_felLive) m_felLive->Reset();
+  if (m_bitstream)""")
 patch(cpp, "  // we have an input buffer, fill it.\n  if (data && m_bitstream)", """  if (m_felLive && data && packet->iSize > 0)
   {
     auto& f = *m_felLive;
@@ -429,7 +148,10 @@ patch(h, "  void SetSpeed(int speed);", """  void SetSpeed(int speed);
   bool HasAudioBypass() const { return m_bypassActive.load(); }""")
 patch(h, "  bool m_audioBypassable{true};", """  std::atomic<bool> m_bypassActive{false};
   bool m_audioBypassable{true};""")
-patch_videoplayer_cantempo()
+patch("VideoPlayerWebOS.cpp", "  return m_mediaPipelineWebOS || CVideoPlayer::CanTempo();",
+      """  if (m_mediaPipelineWebOS)
+    return !m_mediaPipelineWebOS->HasAudioBypass();
+  return CVideoPlayer::CanTempo();""")
 patch(cpp, "\n}\n\nvoid CMediaPipelineWebOS::UpdateAudioBypass()", """
   m_bypassActive.store(m_audioBypass != nullptr);
   CLog::Log(LOGINFO, "[EARC-DIAG] v9 codec={} profile={} bypass={} bitstream={} decoder={}",
@@ -439,13 +161,18 @@ patch(cpp, "\n}\n\nvoid CMediaPipelineWebOS::UpdateAudioBypass()", """
 }
 
 void CMediaPipelineWebOS::UpdateAudioBypass()""")
-patch_audiobypass_reset(cpp)
+patch(cpp, "  m_audioBypass = nullptr;\n\n  if (!m_mediaAPIs->Unload())",
+      "  m_audioBypass = nullptr;\n  m_bypassActive.store(false);\n\n  if (!m_mediaAPIs->Unload())")
 
 # Respect the global switch in eligibility checks as well as opening the stream.
-patch_passthrough_eligibility(cpp)
+patch(cpp, "  return CAudioBypassWebOS::GetPassthroughType(hint) || CAudioBypassWebOS::GetPCMFormat(hint);",
+      """  return (CAudioBypassWebOS::GetPassthroughType(hint) &&
+          CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+              CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH)) ||
+         CAudioBypassWebOS::GetPCMFormat(hint);""")
 
 # Publish new hints while the worker is gated, or after it has joined on reload.
-patch_audio_hint_publish(cpp)
+patch(cpp, "  m_audioHint = audioHint;\n  m_hasAudio = true;", "  m_hasAudio = true;")
 for cond in ("bypassed && m_pipeline", "m_webOSVersion >= 6 && !bypassed && !UsesAudioBypass(audioHint)"):
     gate = "    if (" + cond + ")\n    {\n      const CWorkerGate::Lock audioLock(m_audioGate);"
     patch(cpp, gate, gate + "\n      m_audioHint = audioHint;")
@@ -464,8 +191,18 @@ patch("AudioBypassWebOS.cpp", "      return CAEStreamInfo::STREAM_TYPE_DTSHD;", 
 ac = "AudioBypassWebOS.cpp"
 ah = "AudioBypassWebOS.h"
 patch(ah, "#include <cstdint>", "#include <atomic>\n#include <chrono>\n#include <cstdint>")
-patch_audio_buffers_atomic(ah)
-patch_sync_truehd_check(ac)
+patch(ah, "  unsigned int m_buffers{0};", """  std::atomic<unsigned int> m_buffers{0};
+  void CheckTrueHDStartup();
+  std::optional<std::chrono::steady_clock::time_point> m_fullSince;
+  std::optional<std::chrono::steady_clock::time_point> m_nextCheck;
+  unsigned int m_lastCount{0};
+  unsigned int m_reports{0};
+  bool m_retried{false};
+  bool m_progressed{false};
+  bool m_flowWarned{false};""")
+patch(ac, "  Sync();\n  if (m_pipeline && started", """  Sync();
+  CheckTrueHDStartup();
+  if (m_pipeline && started""")
 patch(ac, "  m_playing = playing;", """  m_playing = playing;
   if (!playing)
     m_fullSince.reset();""")
@@ -561,7 +298,26 @@ patch(ac, "  if (!playing)\n    m_fullSince.reset();", """  if (!playing)
     m_fullSince.reset();
     m_waitingForMAT.reset();
   }""")
-patch_parser_reset(ac)
+patch(ac, "  if (m_parser)\n    m_parser->Reset();", """  m_waitingForMAT.reset();
+  m_inputs = m_framesReady = 0;
+  if (m_refreshPending && !m_pipeline && m_parser && m_parserInfo &&
+      m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
+  {
+    auto fresh = std::make_unique<CDVDAudioCodecPassthrough>(*m_parserInfo, m_format.m_streamInfo.m_type);
+    CDVDStreamInfo hints;
+    CDVDCodecOptions options;
+    if (fresh->Open(hints, options))
+    {
+      m_parser = std::move(fresh);
+      CLog::Log(LOGINFO, "[EARC-DIAG] v9 fresh TrueHD parser on resync");
+    }
+    else
+      m_parser->Reset();
+  }
+  else if (m_parser)
+    m_parser->Reset();
+  m_refreshPending = false;
+  m_reports = 0;""")
 patch(ac, "  DVDAudioFrame frame;", """  if (!m_pipeline && m_format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
   {
     ++m_inputs;
