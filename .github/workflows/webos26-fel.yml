@@ -111,47 +111,46 @@ jobs:
         run: |
           set -euo pipefail
           set -o pipefail
+          python3 - <<'PY'
+          from pathlib import Path
 
+          p = Path("kodi/tools/webOS/verify-symbols.sh")
+          if p.exists():
+              s = p.read_text()
+              old = 'echo "${lib_syms}" | grep -q "${sym}"'
+              new = 'printf "%s\\n" "${lib_syms}" | grep -F -x -- "${sym}" >/dev/null'
+              if old in s:
+                  p.write_text(s.replace(old, new, 1))
+
+          m = Path("kodi/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp")
+          if m.exists():
+              s = m.read_text()
+              marker = "bool CMediaPipelineWebOS::GetMaxVideoResolution"
+              hint = "  // webOS 11+ changed the signature"
+              if marker in s and hint in s and "dlsym(RTLD_DEFAULT" not in s:
+                  start = s.index(hint, s.index(marker))
+                  end = s.index("\n}", start)
+                  replacement = (
+                      "  using NewFn = bool (*)(const std::string&, int32_t*, int32_t*, int32_t*);\n"
+                      "  using OldFn = bool (*)(std::string, int32_t*, int32_t*, int32_t*);\n"
+                      "  if (m_webOSVersion >= 11)\n"
+                      "  {\n"
+                      "    const auto fn = reinterpret_cast<NewFn>(dlsym(RTLD_DEFAULT,\n"
+                      '        "_ZN3smp4util21getMaxVideoResolutionERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPiS9_S9_"));\n'
+                      "    if (fn)\n"
+                      "      return fn(codec, &width, &height, &framerate);\n"
+                      "  }\n"
+                      "  const auto fn = reinterpret_cast<OldFn>(dlsym(RTLD_DEFAULT,\n"
+                      '      "_ZN3smp4util21getMaxVideoResolutionENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPiS7_S7_"));\n'
+                      "  return fn ? fn(codec, &width, &height, &framerate) : false;"
+                  )
+                  s = s[:start] + replacement + s[end:]
+                  if "#include <dlfcn.h>" not in s:
+                      s = "#include <dlfcn.h>\n" + s
+                  m.write_text(s)
+          PY
           if [ -f kodi/tools/webOS/verify-symbols.sh ]; then
-            python3 - <<'PY'
-from pathlib import Path
-p = Path("kodi/tools/webOS/verify-symbols.sh")
-s = p.read_text()
-old = 'echo "${lib_syms}" | grep -q "${sym}"'
-new = 'printf "%s\\n" "${lib_syms}" | grep -F -x -- "${sym}" >/dev/null'
-if old in s:
-    p.write_text(s.replace(old, new, 1))
-PY
             sh -n kodi/tools/webOS/verify-symbols.sh
-          fi
-
-          if [ -f kodi/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp ]; then
-            python3 - <<'PY'
-from pathlib import Path
-p = Path("kodi/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp")
-s = p.read_text()
-marker = "bool CMediaPipelineWebOS::GetMaxVideoResolution"
-hint = "  // webOS 11+ changed the signature"
-if marker in s and hint in s and "dlsym(RTLD_DEFAULT" not in s:
-    start = s.index(hint, s.index(marker))
-    end = s.index("\n}", start)
-    replacement = """  using NewFn = bool (*)(const std::string&, int32_t*, int32_t*, int32_t*);
-    using OldFn = bool (*)(std::string, int32_t*, int32_t*, int32_t*);
-    if (m_webOSVersion >= 11)
-    {
-      const auto fn = reinterpret_cast<NewFn>(dlsym(RTLD_DEFAULT,
-          "_ZN3smp4util21getMaxVideoResolutionERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPiS9_S9_"));
-      if (fn)
-        return fn(codec, &width, &height, &framerate);
-    }
-    const auto fn = reinterpret_cast<OldFn>(dlsym(RTLD_DEFAULT,
-        "_ZN3smp4util21getMaxVideoResolutionENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPiS7_S7_"));
-    return fn ? fn(codec, &width, &height, &framerate) : false;"""
-    s = s[:start] + replacement + s[end:]
-    if "#include <dlfcn.h>" not in s:
-        s = "#include <dlfcn.h>\n" + s
-    p.write_text(s)
-PY
           fi
 
           bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log" | awk '/^\[ *[0-9]+%\]/ && $0 !~ /Built target/ {if (match($0, /[0-9]+%/)) {p=substr($0,RSTART,RLENGTH)+0; if (p>last) {print; fflush(); last=p}}}' || {
