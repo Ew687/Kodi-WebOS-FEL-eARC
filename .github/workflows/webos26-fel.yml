@@ -14,8 +14,8 @@ concurrency:
 env:
   KODI_SHA: fcb9eae8e1cbda6327230b70a2942eafcaed74f5
   SDK_SHA256: 6037927d651a0ee7721337af5ee23f015cde5cfac298cd457db9d5f3df6c56f6
-  WEBOS_APP_ID: org.zakugif.kodi.felprobe26
-  WEBOS_APP_TITLE: Kodi FEL 26 Test
+  WEBOS_APP_ID: org.xbmc.kodi
+  WEBOS_APP_TITLE: Kodi
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_MAXSIZE: 1500M
   CCACHE_COMPILERCHECK: content
@@ -39,7 +39,7 @@ jobs:
         id: bundle
         with:
           path: bundle/kodi.tar
-          key: bundle-fel-probe-v1-webos26-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','package.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','.github/workflows/webos26-fel.yml') }}
+          key: bundle-fel-probe-v1-webos26-xbmc-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','package.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','.github/workflows/webos26-fel.yml') }}
 
       - uses: actions/cache/restore@v6
         if: steps.bundle.outputs.cache-hit != 'true'
@@ -71,7 +71,7 @@ jobs:
         id: deps
         with:
           path: ~/kodi-deps
-          key: deps-ubuntu24-v1-webos26-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh') }}
+          key: deps-ubuntu24-v1-webos26-xbmc-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh') }}
 
       - name: Configure dependencies and build on cache miss
         if: steps.bundle.outputs.cache-hit != 'true'
@@ -165,7 +165,7 @@ jobs:
       - name: Preserve compiled Kodi before packaging
         uses: actions/upload-artifact@v7
         with:
-          name: Kodi-FEL-probe-compiled-webos26-fcb9eae
+          name: Kodi-FEL-probe-compiled-webos26-xbmc-fcb9eae
           path: bundle/kodi.tar
           overwrite: true
           retention-days: 7
@@ -210,7 +210,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: Kodi-FEL-probe-compiled-webos26-fcb9eae
+          name: Kodi-FEL-probe-compiled-webos26-xbmc-fcb9eae
           path: bundle
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
@@ -220,12 +220,11 @@ jobs:
           set -euo pipefail
           npm install --prefix "$HOME/ares" @webos-tools/cli@3.2.6
           export PATH="$HOME/ares/node_modules/.bin:$PATH"
-          sed -i "s/org\.zakugif\.kodi\.earc/${WEBOS_APP_ID}/g; s/org\\\.zakugif\\\.kodi\\\.earc/${WEBOS_APP_ID//./\\.}/g; s/Kodi eARC Test/${WEBOS_APP_TITLE}/g" package.sh
           bash package.sh
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Kodi-FEL-webOS26-v11
+          name: Kodi-FEL-webOS26-v11-xbmc
           path: output/
           overwrite: true
           if-no-files-found: error
@@ -240,7 +239,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: Kodi-FEL-webOS26-v11
+          name: Kodi-FEL-webOS26-v11-xbmc
           path: checked
 
       - name: Publish verified experimental IPK
@@ -250,9 +249,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          pkg=$(ls -1 org.zakugif.kodi.felprobe26_*.ipk 2>/dev/null | head -n 1 || true)
+          pkg=$(ls -1 org.xbmc.kodi_*.ipk 2>/dev/null | head -n 1 || true)
           test -n "$pkg" && test -s "$pkg"
           sha256sum -c SHA256SUMS
-          gh release create v11-webos26-poc "$pkg" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Kodi FEL + eARC v11 | webOS 26 experimental" \
-            --notes "Unofficial PoC for webOS 26. Separate application ID. Experimental decoder detection for single-track Profile 7 FEL MKV. TrueHD requires compatible eARC hardware and Pass Through."
+          gh release create v11-webos26-xbmc-poc "$pkg" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Kodi FEL + eARC v11 | webOS 26 (org.xbmc.kodi)" \
+            --notes "Unofficial PoC for webOS 26 using org.xbmc.kodi package ID."
