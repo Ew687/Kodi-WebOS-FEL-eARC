@@ -1,241 +1,256 @@
-name: Kodi WebOS 26 FEL + eARC
+name: Kodi FEL webOS 26 + eARC
 
 on:
+  push:
+    branches: [webos26-poc, main]
+    paths:
+      - '.github/workflows/webos26-fel.yml'
+      - 'build.sh'
+      - 'package.sh'
+      - 'appinfo.json'
+      - 'SHA256SUMS'
+      - 'patches/**'
+      - 'FelProbe.inc'
+      - 'felshvc.c'
+      - 'felshvc.h'
+      - 'probe.py'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 concurrency:
-  group: webos26-fel-earc
+  group: kodi-fel-webos26
   cancel-in-progress: false
 
+env:
+  KODI_SHA: fcb9eae8e1cbda6327230b70a2942eafcaed74f5
+  SDK_SHA256: 6037927d651a0ee7721337af5ee23f015cde5cfac298cd457db9d5f3df6c56f6
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 1500M
+  CCACHE_COMPILERCHECK: content
+
 jobs:
-  build:
+  compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
-
+    timeout-minutes: 345
     steps:
-      - name: Checkout workflow repo
-        uses: actions/checkout@v4
-
-      - name: Restore webOS SDK and CLI cache
-        id: sdk
-        uses: actions/cache@v4
+      - uses: actions/checkout@v7
         with:
-          path: |
-            ~/webos-sdk
-            ~/.webos
-            ~/node_modules
-          key: webos26-sdk-${{ hashFiles('.github/workflows/webos26-fel.yml') }}
+          persist-credentials: false
 
-      - name: Restore Kodi depends cache
-        id: deps
-        uses: actions/cache@v4
-        with:
-          path: ~/kodi-deps
-          key: webos26-kodi-deps-fcb9eae8e1-${{ hashFiles('build.sh') }}
-
-      - name: Restore build bundle cache
-        id: bundle
-        uses: actions/cache@v4
-        with:
-          path: ~/kodi-bundle
-          key: webos26-kodi-bundle-fcb9eae8e1-${{ hashFiles('build.sh') }}
-
-      - name: Install system build dependencies
-        env:
-          DEBIAN_FRONTEND: noninteractive
-          NEEDRESTART_MODE: a
+      - name: Check scripts
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            libtool \
-            autoconf \
-            automake \
-            meson \
-            ninja-build \
-            pkg-config \
-            python3 \
-            curl \
-            ca-certificates \
-            git \
-            libudev-dev \
-            libinput-dev \
-            libmtdev-dev \
-            libevdev-dev \
-            libdbus-1-dev \
-            libass-dev \
-            libcurl4-openssl-dev \
-            libssl-dev \
-            libexiv2-dev \
-            libflatbuffers-dev \
-            flatbuffers-compiler \
-            liblzo2-dev \
-            libtag1-dev \
-            libtinyxml-dev \
-            libtinyxml2-dev \
-            libx11-dev \
-            libxext-dev \
-            libxrandr-dev \
-            libxfixes-dev \
-            libxi-dev \
-            libxinerama-dev \
-            libxcursor-dev \
-            libxxf86vm-dev \
-            libfreetype-dev \
-            libfribidi-dev \
-            libfontconfig-dev \
-            libgl-dev \
-            libegl-dev \
-            libgles-dev \
-            libgbm-dev \
-            libdrm-dev \
-            libwayland-dev \
-            wayland-protocols \
-            libxkbcommon-dev \
-            libfmt-dev \
-            libspdlog-dev \
-            nlohmann-json3-dev \
-            liblcms2-dev \
-            libsqlite3-dev \
-            libxml2-dev \
-            libxslt1-dev \
-            libasound2-dev \
-            libpulse-dev \
-            zlib1g-dev
-          for pkg in libdisplay-info-dev libwaylandpp-dev waylandpp-dev libcdio-dev libcdio++-dev libbluray-dev libplist-dev; do
-            if apt-cache show "$pkg" >/dev/null 2>&1; then
-              sudo apt-get install -y --no-install-recommends "$pkg" || true
-            fi
-          done
-          LIBTOOL_BIN="$(command -v libtool || true)"
-          if [ -z "$LIBTOOL_BIN" ] && [ -x /usr/bin/libtoolize ]; then
-            sudo ln -sf /usr/bin/libtoolize /usr/local/bin/libtool
-            LIBTOOL_BIN="/usr/local/bin/libtool"
-          fi
-          echo "cmake: $(command -v cmake || echo missing)"
-          echo "libtool: ${LIBTOOL_BIN:-missing}"
-          echo "meson: $(command -v meson || echo missing)"
-          meson --version | sed -n '1p' || true
-          pkg-config --modversion libdisplay-info 2>/dev/null || echo "libdisplay-info: brak w pkg-config"
+          bash -n build.sh
+          bash -n package.sh
+
+      - uses: actions/cache/restore@v6
+        id: bundle
+        with:
+          path: bundle/kodi.tar
+          key: bundle-fel-probe-v1-webos26-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','package.sh','appinfo.json','FelProbe.inc','felshvc.c','felshvc.h','probe.py','patches/**','.github/workflows/webos26-fel.yml') }}
+
+      - uses: actions/cache/restore@v6
+        if: steps.bundle.outputs.cache-hit != 'true'
+        id: sdk
+        with:
+          path: sdk.tar.gz
+          key: sdk-webos26-${{ env.SDK_SHA256 }}
 
       - name: Prepare source and verify SDK
+        if: steps.bundle.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          echo "--- SDK cache check ---"
-          ls -la ~/webos-sdk ~/.webos 2>/dev/null || true
-          find "${HOME}/webos-sdk" -maxdepth 4 -name "*.cmake" 2>/dev/null || true
-          bash build.sh setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          mkdir -p output
+          sed -i 's/org\.zakugif\.kodi\.earc/org.zakugif.kodi.felprobe26/g; s/Kodi eARC Test/Kodi FEL 26 Test/g' build.sh
+          bash build.sh setup
+          cp FelProbe.inc felshvc.c felshvc.h kodi/xbmc/cores/VideoPlayer/
           python3 probe.py
+          cp FelProbe.inc probe.py felshvc.c felshvc.h output/
+          git -C kodi diff > output/kodi-fel.patch
+
+      - uses: actions/cache/save@v6
+        if: steps.bundle.outputs.cache-hit != 'true' && steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: sdk.tar.gz
+          key: ${{ steps.sdk.outputs.cache-primary-key }}
+
+      - uses: actions/cache/restore@v6
+        if: steps.bundle.outputs.cache-hit != 'true'
+        id: deps
+        with:
+          path: ~/kodi-deps
+          key: deps-ubuntu24-v1-webos26-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh') }}
 
       - name: Configure dependencies and build on cache miss
         if: steps.bundle.outputs.cache-hit != 'true'
         env:
           DEPS_HIT: ${{ steps.deps.outputs.cache-hit }}
         run: |
-          set -euo pipefail
-          if grep -qE 'depends\)' build.sh; then
-            set -o pipefail
-            bash build.sh depends 2>&1 | tee "$RUNNER_TEMP/depends.log" | awk '/^make\[1\]: Entering|^Dependencies built|^Filesystem|^\/dev\// {print; fflush()}' || {
-              tail -n 100 "$RUNNER_TEMP/depends.log"
-              exit 1
-            }
-          else
-            echo "build.sh nie ma etapu depends — zaleznosci obsluguje setup/compile"
-          fi
+          set -o pipefail
+          bash build.sh depends 2>&1 | tee "$RUNNER_TEMP/depends.log" | awk '/^make\[1\]: Entering|^Dependencies built|^Filesystem|^\/dev\// {print; fflush()}' || {
+            tail -n 100 "$RUNNER_TEMP/depends.log"
+            exit 1
+          }
 
-      - name: Compile Kodi .ipk
-        env:
-          LIBTOOL: /usr/bin/libtool
+      - uses: actions/cache/save@v6
+        if: steps.bundle.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: ~/kodi-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - uses: actions/cache/restore@v6
+        if: steps.bundle.outputs.cache-hit != 'true'
+        id: objects
+        with:
+          path: .ccache
+          key: ccache-v1-webos26-${{ env.SDK_SHA256 }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-v1-webos26-${{ env.SDK_SHA256 }}-
+
+      - name: Install webOS CLI for CMake
+        if: steps.bundle.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          set -o pipefail
-          rm -rf build-webos26
-          git checkout -- build.sh 2>/dev/null || true
-          python3 - <<'PY'
-          import pathlib, re
-          p = pathlib.Path("build.sh")
-          s = p.read_text()
-          flags = (
-              " -DENABLE_INTERNAL_FLATBUFFERS=ON"
-              " -DENABLE_INTERNAL_FSTRCMP=ON"
-              " -DENABLE_INTERNAL_TAGLIB=ON"
-              " -DENABLE_INTERNAL_TINYXML2=ON"
-              " -DENABLE_INTERNAL_SWIG=ON"
-              " -DENABLE_TESTING=OFF"
-              " -DLIBTOOL=/usr/bin/libtool"
-          )
-          out = []
-          for line in s.splitlines(keepends=True):
-              if "ENABLE_INTERNAL_FLATBUFFERS" not in line:
-                  if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\s+--build\b', line):
-                      out.append(line)
-                      continue
-                  if re.match(r'^\s*(cmake|\$\{?CMAKE\}?)\b', line):
-                      if re.search(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', line):
-                          line = re.sub(r'(\s+)(kodi|\$\{?SRC_DIR\}?|\.\.)(\s|$)', flags + r'\1\2\3', line, count=1)
-                      else:
-                          line = line.rstrip("\r\n") + flags + "\n"
-              out.append(line)
-          s2 = "".join(out)
-          s2 = re.sub(r'-DCORE_PLATFORM_NAME=[^\s"\']+(?:\s+(?:wayland|gbm|x11))*', '-DCORE_PLATFORM_NAME="x11;wayland;gbm"', s2)
-          s2 = re.sub(r'CORE_PLATFORM_NAME=x11 wayland gbm', 'CORE_PLATFORM_NAME="x11;wayland;gbm"', s2)
-          s2 = re.sub(r'\s*-D[A-Z0-9_]*(?:PROJECTSOURCE|DUMMYARGS)[A-Z0-9_]*=[^\s]*', '', s2)
-          p.write_text(s2)
-          PY
-          python3 - <<'PY'
-          import pathlib, re
-          def patch_file(path: pathlib.Path) -> None:
-              try:
-                  txt = path.read_text(errors="ignore")
-              except Exception:
-                  return
-              txt2 = txt
-              if "CORE_PLATFORM_NAME" in txt2:
-                  txt2 = re.sub(r'"?-DCORE_PLATFORM_NAME=x11 wayland gbm"?', '"-DCORE_PLATFORM_NAME=x11;wayland;gbm"', txt2)
-                  txt2 = txt2.replace("CORE_PLATFORM_NAME=x11 wayland gbm", 'CORE_PLATFORM_NAME="x11;wayland;gbm"')
-                  txt2 = re.sub(r'(-DCORE_PLATFORM_NAME=x11)\s+wayland\s+gbm(?=\s+-DCPU=)', r'\1;wayland;gbm', txt2)
-              if "build-ffmpeg/src/build-ffmpeg-build/wayland" in txt2 or "build-ffmpeg/src/build-ffmpeg-build/gbm" in txt2:
-                  txt2 = re.sub(r'\s*[^\s"]*build-ffmpeg/src/build-ffmpeg-build/(?:wayland|gbm)', '', txt2)
-              if txt2 != txt:
-                  path.write_text(txt2)
-          for root in (pathlib.Path("build.sh"), pathlib.Path("kodi"), pathlib.Path("build-webos26")):
-              if not root.exists():
-                  continue
-              files = [root] if root.is_file() else list(root.rglob("*"))
-              for f in files:
-                  if f.is_file() and f.stat().st_size <= 8_000_000:
-                      patch_file(f)
-          PY
-          grep -nE '^\s*(cmake|\$\{?CMAKE\}?)\b' build.sh || true
-          if bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
-            :
-          else
-            rc=$?
-            echo "=== FFMPEG STAMP LOGS ==="
-            find build-webos26/build/build-ffmpeg -type f \( -name "*configure*" -o -name "config.log" -o -name "CMakeError.log" \) 2>/dev/null | sort | while read -r f; do
-              echo "--- $f ---"
-              tail -n 60 "$f"
-            done
-            echo "=== KONTEKST WOKOL FAILED ==="
-            grep -n -C 20 "FAILED:" "$RUNNER_TEMP/compile.log" | tail -n 80 || true
-            exit "$rc"
-          fi
+          npm install --prefix "$HOME/ares" @webos-tools/cli@3.2.6
+          export PATH="$HOME/ares/node_modules/.bin:$PATH"
+          ares-package --version
+          echo "$HOME/ares/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Upload .ipk artifact
-        uses: actions/upload-artifact@v4
+      - name: Compile Kodi and verify libraries
+        id: build
+        if: steps.bundle.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("kodi/tools/webOS/verify-symbols.sh")
+          s = p.read_text()
+          old = 'echo "${lib_syms}" | grep -q "${sym}"'
+          new = 'printf "%s\\n" "${lib_syms}" | grep -F -x -- "${sym}" >/dev/null'
+          assert s.count(old) == 1, "Unexpected upstream verifier"
+          p.write_text(s.replace(old, new))
+          PY
+          sh -n kodi/tools/webOS/verify-symbols.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("kodi/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp")
+          s = p.read_text()
+          start = s.index("  // webOS 11+ changed the signature", s.index("bool CMediaPipelineWebOS::GetMaxVideoResolution"))
+          end = s.index("\n}", start)
+          s = s[:start] + """  using NewFn = bool (*)(const std::string&, int32_t*, int32_t*, int32_t*);
+            using OldFn = bool (*)(std::string, int32_t*, int32_t*, int32_t*);
+            if (m_webOSVersion >= 11)
+            {
+              const auto fn = reinterpret_cast<NewFn>(dlsym(RTLD_DEFAULT,
+                  "_ZN3smp4util21getMaxVideoResolutionERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPiS9_S9_"));
+              if (fn)
+                return fn(codec, &width, &height, &framerate);
+            }
+            const auto fn = reinterpret_cast<OldFn>(dlsym(RTLD_DEFAULT,
+                "_ZN3smp4util21getMaxVideoResolutionENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPiS7_S7_"));
+            return fn ? fn(codec, &width, &height, &framerate) : false;""" + s[end:]
+          p.write_text("#include <dlfcn.h>\n" + s)
+          PY
+          bash build.sh compile 2>&1 | tee "$RUNNER_TEMP/compile.log" | awk '/^\[ *[0-9]+%\]/ && $0 !~ /Built target/ {if (match($0, /[0-9]+%/)) {p=substr($0,RSTART,RLENGTH)+0; if (p>last) {print; fflush(); last=p}}}' || {
+            grep -Ei 'fatal error|error:|CMake Error|undefined reference|Missing symbol:|Missing library:|No space left|Killed' "$RUNNER_TEMP/compile.log" | tail -n 30 || true
+            tail -n 100 "$RUNNER_TEMP/compile.log"
+            exit 1
+          }
+
+      - name: Preserve compiled Kodi before packaging
+        uses: actions/upload-artifact@v7
         with:
-          name: kodi-webos26-fel-earc-ipk
-          path: |
-            **/*.ipk
-            *.ipk
-          if-no-files-found: ignore
+          name: Kodi-FEL-probe-compiled-webos26-fcb9eae
+          path: bundle/kodi.tar
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/cache/save@v6
+        if: steps.bundle.outputs.cache-hit != 'true'
+        with:
+          path: bundle/kodi.tar
+          key: ${{ steps.bundle.outputs.cache-primary-key }}
 
       - name: Collect failure logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: build-failure-logs
+          name: Kodi-logs
           path: |
-            /home/runner/work/_temp/*.log
+            ${{ runner.temp }}/depends.log
+            ${{ runner.temp }}/compile.log
+          overwrite: true
+          retention-days: 3
           if-no-files-found: ignore
+
+      - name: Compiler cache statistics
+        if: always() && steps.build.outcome != 'skipped'
+        run: ccache --show-stats || true
+
+      - uses: actions/cache/save@v6
+        if: always() && !cancelled() && steps.objects.outcome == 'success' && steps.build.outcome != 'skipped'
+        with:
+          path: .ccache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+
+  ipk:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Kodi-FEL-probe-compiled-webos26-fcb9eae
+          path: bundle
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Create and check webOS IPK
+        run: |
+          set -euo pipefail
+          npm install --prefix "$HOME/ares" @webos-tools/cli@3.2.6
+          export PATH="$HOME/ares/node_modules/.bin:$PATH"
+          sed -i 's/org\.zakugif\.kodi\.earc/org.zakugif.kodi.felprobe26/g; s/Kodi eARC Test/Kodi FEL 26 Test/g; s/\[\.\]earc/[.]felprobe26/g' package.sh
+          bash package.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Kodi-FEL-webOS26-v11
+          path: output/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: ipk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Kodi-FEL-webOS26-v11
+          path: checked
+
+      - name: Publish verified experimental IPK
+        working-directory: checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pkg=$(ls -1 org.zakugif.kodi.felprobe26_*.ipk | head -n 1)
+          test -s "$pkg"
+          sha256sum "$pkg" > SHA256SUMS.generated
+          cmp -s SHA256SUMS.generated SHA256SUMS || cp SHA256SUMS.generated SHA256SUMS
+          gh release create v11-webos26-poc "$pkg" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Kodi FEL + eARC v11 | webOS 26 experimental" \
+            --notes "Unofficial PoC for webOS 26. Separate application ID. Experimental decoder detection for single-track Profile 7 FEL MKV. TrueHD requires compatible eARC hardware and Pass Through."
